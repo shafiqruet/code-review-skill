@@ -62,7 +62,7 @@ license: Apache-2.0
 - **Not a replacement for human approval.** The skill produces a review input; a human owns the merge decision (§10.5).
 - **Not an auto-merge or auto-fix system.** v0.1 emits suggested patches as text; it never writes to the branch.
 - **Not a default full-repo audit.** Diff review is the default; `audit` (§17) is explicit, sampled by risk, non-blocking, and states its coverage.
-- **Not a security audit.** Basic security smells only, deferred to the sibling Security Review skill (§2.1).
+- **Not a security audit.** Basic security smells only, deferred to the sibling Security Review skill (§2.3).
 - **Not a standalone review platform.** It has no database, dashboard, or web UI; artifacts are files and PR comments (§5.5, §9).
 
 ### 1.6 Differentiation
@@ -85,7 +85,7 @@ license: Apache-2.0
 | Framework | GTK3 + WebKitGTK via `gtk`/`webkit2gtk` crates; tokio async Rust | React/Node services, FastAPI/Django, `net/http` (v1.0) | Dependency scan of manifest + lockfile |
 | Review target | Local branch vs merge-base; commit range; staged diff; GitHub PR via `gh` | GitLab MR via `glab` (v1.0) | Config `target.kind` (§5.2) |
 | Diff source | Unified diff text (`git diff`, `gh pr diff`) | Patch files (v1.0) | Gather phase (§4.1) |
-| Runtime | Python ≥ 3.11, git ≥ 2.30, `gh` ≥ 2.40; Linux and macOS (Windows via WSL2 only) | n/a | `python3 --version`, `git --version`, `gh --version` |
+| Runtime | Python ≥ 3.10, git ≥ 2.30, `gh` ≥ 2.40; Linux and macOS (Windows via WSL2 only) | n/a | `python3 --version`, `git --version`, `gh --version` |
 | Unsupported language | Degraded mode: `correctness` + `convention` reviewers only, LLM-only ceiling 0.60, no tool corroboration (§7 fusion) | Per-language support at v1.0 | No manifest match for any supported language |
 | Language packs | Rust pack (v0.1) | TypeScript, Python, Go packs (v1.0); Java, C#, Kotlin, Swift, PHP, Ruby, C/C++, Zig, Dart (v2.0) | `references/languages/<lang>.md` plus `checks/languages/<lang>.yaml` (§6.6) |
 
@@ -98,13 +98,13 @@ Monorepos: triage (§4.2) maps each file to its nearest manifest root and runs t
 - Deletions and renames: a removed symbol, removed guard, or removed test is in scope. Verify remaining references (`rg -w <symbol>`), lost validation, and whether the deletion leaves a caller on a path the diff does not touch.
 - Public API surface the diff changes (exported symbols, CLI flags, serialized formats, HTTP routes).
 - Convention rules that are written down in discovered convention files or enforced by repo config (§3.3).
-- Basic security smells introduced by the diff: unvalidated input reaching a sink, hardcoded secret, permissive file mode, disabled TLS verification. Deep analysis belongs to the sibling skill.
+- Basic security smells introduced by the diff: unvalidated input reaching a sink, hardcoded secret, permissive file mode, disabled TLS verification. Deep analysis belongs to the sibling skill. v0.1 redacts a leaked secret and names the file compromised in the summary (§11.4); the `CR-SEC-*` finding class ships with the v1.0 check pack.
 
 ### 2.3 Out of Scope
 
 - Pre-existing defects on unmodified lines (§3.2), except in audit mode, whose subject is the repository itself (§17.1).
 - Anything a configured formatter, linter, or type checker reports; those run and are cited as context, not as findings (§3.1, §5.4).
-- Dependency vulnerability scanning, license compliance, secret scanning of history, infrastructure-as-code policy, penetration testing.
+- Dependency vulnerability scanning, license compliance, secret scanning of history, infrastructure-as-code policy, penetration testing. Deep security analysis and threat modeling belong to the sibling Security Review skill.
 - Architecture redesign, naming taste, comment density, file organization preferences.
 - Performance work without a concrete regression trigger in the diff (§3.2).
 - Generated, vendored, and lockfile content (§3.3).
@@ -329,13 +329,13 @@ Conventions are read from the **base revision**, never the working tree or the h
 **Actions.** Dispatch each enabled reviewer in parallel over chunks (§5.6). Each reviewer:
 
 1. Reads the full hunks for its chunk and the complete enclosing function for each hunk (context read via `read`, not inferred from the diff).
-2. Selects applicable checks from its section of the catalog, evaluating each check's `trigger_conditions` against the hunk before reasoning.
+2. Selects applicable checks from its section of the catalog, evaluating each check's `trigger_conditions` against the hunk before reasoning. The deterministic detector output for the chunk (§7.4) arrives with the chunk, so pattern presence is already decided.
 3. Emits candidate findings in the §9.1 schema with `verifier: {outcome: "pending", strength: 0.0, notes: ""}`, `detected_by: [<reviewer>]`, and a `confidence` in `[0,1]` computed from evidence quality only (no verifier term yet, §8).
 4. Emits `no_findings` when nothing matches. An empty result is the expected default outcome (§3).
 
 Candidates are validated against the loaded catalog before merge: an unknown `check_id`, or a `dimension` that does not match the check record, is rejected with `unknown_check` and logged. A model cannot invent a finding class.
 
-**Candidate merge.** Before verification, merge candidates across reviewers by provisional fingerprint (`check_id + path + normalized code quote`, §8). Each merged candidate keeps one location, the highest proposed severity and confidence, and the union of `detected_by[]` and `evidence[]`; the union is what the fusion score consumes (§7.6) and costs one verifier call.
+**Candidate merge.** Before verification, merge candidates from all sources — reviewers and the §7.4 detectors — by provisional fingerprint (`check_id + path + normalized code quote`, §8). Each merged candidate keeps one location, the highest proposed severity and confidence, and the union of `detected_by[]` and `evidence[]`; the union is what the fusion score consumes (§7.6) and costs one verifier call.
 
 **Outputs.** `candidates/<reviewer>-<chunk_id>.json` — an array of §9.1 findings, plus a per-reviewer `coverage` block naming which checks ran and which were skipped for missing tooling. `candidates/merged.json` — the post-merge list handed to §4.4.
 
@@ -391,7 +391,7 @@ Candidates are validated against the loaded catalog before merge: an unknown `ch
 
 Miss records are the only feedback path that increases recall. They are written by the evaluation harness (§12), not by the interactive run.
 
-### 4.6 Prompt Assembly, Caching, and Context Budget
+### 4.7 Prompt Assembly, Caching, and Context Budget
 
 Every reviewer call is assembled in two parts, and the split is fixed so caching works and instructions survive long input:
 
@@ -426,7 +426,7 @@ description: >
   changes", "check this diff", "pre-review my branch", "review staged changes",
   or "review before I open the PR".
 license: Apache-2.0
-compatibility: "Python 3.11+, git 2.30+, gh 2.40+ for PR targets"
+compatibility: "Python 3.10+, git 2.30+, gh 2.40+ for PR targets"
 allowed-tools: Read, Grep, Glob, Bash(python3:*), Bash(git diff:*), Bash(git log:*), Bash(git blame:*), Bash(git rev-parse:*), Bash(git status:*), Bash(gh pr view:*), Bash(gh pr diff:*), Bash(cargo fmt:*), Bash(cargo clippy:*), Bash(cargo check:*), Bash(cargo test:*), Bash(npx tsc:*), Bash(npx eslint:*), Bash(ruff:*), Bash(mypy:*), Bash(semgrep:*)
 metadata:
   version: "0.1.0"
@@ -451,7 +451,7 @@ metadata:
 
 This skill supersedes the legacy `.claude/skills/code-review/SKILL.md` here. That file is deleted in v0.1, not merged: its "find 5-10 issues" target and CRITICAL/HIGH/MEDIUM/LOW ladder contradict §3 and §8, and keeping both would let an agent pick either.
 
-Scripts are plain Python 3.11 with no third-party dependency except `PyYAML` and `jsonschema` when parsing config or validating output. Justification for custom code: diff parsing, fingerprinting, and scoring arithmetic are deterministic and must be identical across runs and models; no existing tool performs them.
+Scripts are plain Python 3.10 with no third-party dependency except `PyYAML` and `jsonschema` when parsing config or validating output. Justification for custom code: diff parsing, fingerprinting, and scoring arithmetic are deterministic and must be identical across runs and models; no existing tool performs them.
 
 ### 5.2 Inputs Contract
 
@@ -664,7 +664,7 @@ properties:
       type: string
       enum: [correctness, error_handling, concurrency, resources, performance, api_compat, tests, design, docs, conventions, security]
     default: []
-    description: Non-empty list narrows reviewers to the listed dimensions; it never widens scope beyond the diff.
+    description: Non-empty list narrows reviewers to the listed dimensions; it never widens scope beyond the diff. Short names map to the §2.4 dimensions: resources = resource_management, api_compat = api_compatibility, tests = test_adequacy, design = maintainability, docs = documentation, conventions = convention, security = security_smell.
   output:
     type: object
     additionalProperties: false
@@ -793,15 +793,15 @@ Three install paths; all run the same `scripts/pipeline.py`. Claude Code resolve
 
 | Mode | Command | Use |
 |---|---|---|
-| Project-scoped skill (recommended) | copy `code-review/` into `.claude/skills/code-review/`, commit it, run `python3 .claude/skills/code-review/scripts/pipeline.py --check` | Team-wide, versioned with the repo, reviewed like code |
+| Project-scoped skill (recommended) | copy `SKILL.md`, `scripts/`, `checks/`, `schemas/`, `references/` (the §14 skill surface) into `.claude/skills/code-review/`, commit it, run `python3 .claude/skills/code-review/scripts/pipeline.py --check` | Team-wide, versioned with the repo, reviewed like code |
 | Personal skill | copy to `~/.claude/skills/code-review/` | Individual use across repos |
 | CLI (v0.1) | `pipx install ./cli` then `code-review review --base origin/main --format markdown` | CI, pre-commit, non-Claude agents |
 
 ```bash
 # v0.1 quickstart, project-scoped
 git clone https://github.com/<org>/code-review-skill
-mkdir -p .claude/skills
-cp -r code-review-skill/code-review .claude/skills/code-review
+mkdir -p .claude/skills/code-review
+cp -r code-review-skill/{SKILL.md,scripts,checks,schemas,references} .claude/skills/code-review/
 printf '.code-review/\n' >> .gitignore
 python3 .claude/skills/code-review/scripts/pipeline.py --check   # validates schemas, checks, fixtures
 ```
@@ -811,7 +811,7 @@ python3 .claude/skills/code-review/scripts/pipeline.py --check   # validates sch
 | Claude Code | current, skills plus Bash tool | Full pipeline; triggers on the §5.1 description phrases |
 | Any agent reading `SKILL.md` | model with tool use | Full pipeline when it can run the CLI; otherwise markdown-only guidance mode |
 | Claude API (Agent Skills container) | code execution tool enabled | Metadata plus `SKILL.md` plus scripts; `allowed-tools` is ignored and the container's permissions govern |
-| CLI or CI, no LLM | Python ≥ 3.11, git ≥ 2.30, `gh` ≥ 2.40 | `deterministic` mode (v1.0): tools, Semgrep checks, fingerprints; read-only token by default (§11) |
+| CLI or CI, no LLM | Python ≥ 3.10, git ≥ 2.30, `gh` ≥ 2.40 | `deterministic` mode (v1.0): tools, Semgrep checks, fingerprints; read-only token by default (§11) |
 | Monorepo subdirectory | same as the host | Place the skill at `<subdir>/.claude/skills/code-review/`; it loads once a session works on files in that subdirectory |
 
 **Modes.** `full` (default): all phases. `deterministic` (v1.0): phases 1–3 and 5–6, tool evidence only. `explain` (v0.1): full run plus `dropped.jsonl`, the fastest way to debug a missing finding. `audit` (§17): whole-repository pass, sampled by hotspot score, non-blocking, reporting High/Medium/Low plus an improvement roadmap. `--dry-run` (v0.1) runs every phase, writes all artifacts, and prints the exact posting payload without sending it; it is the default for a newly configured CI job.
@@ -841,7 +841,7 @@ The repository is publishable when every item below exists and CI enforces the o
 | `SECURITY.md` | Disclosure address, threat model (§11), prompt-injection reporting path | Enforceable: file exists |
 | `CONTRIBUTING.md` | Adding a check (schema → fixtures → catalog row), `--check`, deprecation rules (§6) | Reviewed |
 | `docs/` | Signal policy, severity rubric, config reference, SARIF mapping, legacy-skill migration | Reviewed |
-| `.github/workflows/ci.yml` | `--check` on schemas, checks, and fixtures; golden-report diff; script lint; matrix over Python 3.11/3.12 and macOS/Linux | Enforceable: green on `main` |
+| `.github/workflows/ci.yml` | `--check` on schemas, checks, and fixtures; golden-report diff; script lint; matrix over Python 3.10–3.12 and macOS/Linux | Enforceable: green on `main` |
 | Release artifacts | Tagged tarball, SHA-256 checksums, SBOM, signed check pack (§11 supply chain) | Enforceable: checksums present |
 | `examples/` | One rendered Markdown report with its `report.json`, validating against §9 | Enforceable: `jsonschema` validates in CI |
 
@@ -856,13 +856,15 @@ One reviewer is one prompt plus one model call per chunk. All reviewers share th
 | Reviewer | Focus | Extra inputs | Model tier | Candidate cap per chunk | Check areas |
 |---|---|---|---|---|---|
 | `correctness` | Logic, boundaries, reachability, intent-versus-implementation | Intent record (PR body, commits, issues), complete enclosing functions | strong | 6 | `CR-COR-*`, `CR-BND-*` |
-| `error_concurrency` | Fallible calls, propagation, swallowed errors, locks, async, channels, `unsafe` | Call sites of changed functions, the file's existing synchronization patterns | strong | 6 | `CR-ERR-*`, `CR-CON-*` |
+| `error_concurrency` | Fallible calls, propagation, swallowed errors, resource lifetimes, locks, async, channels, `unsafe` | Call sites of changed functions, the file's existing synchronization patterns | strong | 6 | `CR-ERR-*`, `CR-CON-*`, `CR-RES-*` |
 | `api_compat` | Exported symbols, wire formats, CLI flags, routes, semver and migration notes | Export diff, manifest version, CHANGELOG, docs of changed symbols | standard | 4 | `CR-API-*` |
 | `test_adequacy` | Changed behavior versus test evidence, assertion strength, regression power | Changed test files, test inventory for affected targets | standard | 4 | `CR-TST-*` |
 | `convention` | Written rules from discovered conventions files and configs | `conventions.json` slice for the chunk's directories | fast | 5 | `CR-CMP-*` |
 | `docs` | Documentation accuracy for changed symbols and behavior | Docs and docstrings referencing changed symbols | fast | 3 | `CR-DOC-*` |
 | `history` | Regressions in previously fixed code, recent churn, prior review objections | `history.json`, linked issues, prior review threads | standard | 3 | Emits `CR-COR-*` / `CR-ERR-*` with `detected_by: [history]`; sets `H` (§7.6) |
 | `verifier` | Adversarial disproof of one candidate (§4.4) | Candidate, cited file, ±40 lines, diff hunk, intent record | standard; strong for `blocker` candidates | 1 | n/a |
+
+**Check-area ownership.** `CR-RES-*` joins `error_concurrency`'s slice: resource lifetime is a per-flow concern (§16.E.1). `CR-PRF-*` and `CR-MNT-*` are pattern-decidable and arrive as detector candidates (§7.4); no lane re-derives their presence, and `focus: [performance]` or `[design]` narrows the `correctness` lane to intent review of those hits.
 
 **Model tiers.** `fast` = the cheapest model that reliably emits schema-valid JSON and applies a written rule; `standard` = default reasoning tier; `strong` = highest reasoning tier available. Tier names are portable: the CLI maps them with `--model-tier-map fast=<model>,standard=<model>,strong=<model>`; an in-session run maps them to the host's model selector. Tier assignment is a cost hypothesis (HYPOTHESIS: validate against baseline in §12), not a correctness claim. The verifier, not the tier, removes noise. Candidate caps in the table are HYPOTHESIS: validate against baseline in §12; they bound cost, not quality.
 
@@ -1158,7 +1160,7 @@ tags: [race, lost-update, rust]
   "trigger_scenario": "Two completion callbacks run on different WebKit threads; both read completed=41 before either writes, so the counter lands on 42 instead of 43.",
   "verifier_outcome": "confirmed",
   "verifier_strength": 0.85,
-  "min_confidence": 0.85,
+  "min_confidence": 0.70,
   "allowed_additional": []
 }
 ```
@@ -1357,7 +1359,7 @@ tags: [n+1, database, python]
   "trigger_scenario": "A workspace with 200 tabs issues 201 queries per request instead of 2.",
   "verifier_outcome": "confirmed",
   "verifier_strength": 0.85,
-  "min_confidence": 0.85,
+  "min_confidence": 0.65,
   "allowed_additional": []
 }
 ```
@@ -1647,7 +1649,7 @@ tags: [dead-code, rust]
   "trigger_scenario": "Every Escape keypress returns at line 59, so close_overlay never runs.",
   "verifier_outcome": "confirmed",
   "verifier_strength": 1.0,
-  "min_confidence": 0.90,
+  "min_confidence": 0.80,
   "allowed_additional": []
 }
 ```
@@ -1693,6 +1695,8 @@ The 25 checks that ship in v0.1. Every row has fixtures under the §6.3 layout; 
 | CR-MNT-001 | Unreachable code added by the diff | minor | any |
 | CR-MNT-002 | New helper duplicates an existing utility | minor | any |
 | CR-MNT-003 | Speculative generality: abstraction or config with a single caller | minor | any |
+
+v0.1 deliberately ships no `CR-SEC-*` row: §4.3 rejects a finding class the catalog cannot validate, so `security_smell` coverage arrives with the v1.0 pack (`CR-SEC-001`, hardcoded secret introduced by the diff) alongside gitleaks fixtures (§11.4, §13.2).
 
 ### 6.6 Language Packs
 
@@ -1773,7 +1777,7 @@ Each layer is one source of evidence. §7.6 combines them; no layer alone decide
 
 ### 7.2 Repo Tooling
 
-**Technique.** Run the project's own commands (§5.4), normalize diagnostics, and mark each diagnostic `in_diff` by intersecting its line with a changed range. Tool diagnostics never become findings (§3.2); they set `T` in §7.6 and suppress a candidate whose exact issue a tool already reports. Tests are evidence: a changed test that fails on the patched tree, or a test the diff deletes, moves confidence for adjacent findings and drives `test_adequacy` checks.
+**Technique.** Run the project's own commands (§5.4), normalize diagnostics, and mark each diagnostic `in_diff` by intersecting its line with a changed range. Tool diagnostics never become findings (§3.2); they set `T` in §7.6 and suppress a candidate whose exact issue a tool already reports. (The pipeline's own detectors in §7.4 are not tool diagnostics; their candidates are first-class.) Tests are evidence: a changed test that fails on the patched tree, or a test the diff deletes, moves confidence for adjacent findings and drives `test_adequacy` checks.
 
 **Tool.** `cargo fmt/clippy/check/test`, `ruff`, `mypy`, `tsc`, `eslint`, `golangci-lint`, and the commands `AGENTS.md` declares.
 
@@ -1793,13 +1797,15 @@ Each layer is one source of evidence. §7.6 combines them; no layer alone decide
 
 ### 7.4 Static Pattern Checks
 
-**Technique.** Semgrep rules for team-specific patterns where a syntactic match is sufficient: `unwrap` in library code, `Command::new("xdg-open").spawn()` with a discarded child, a route handler without an auth decorator, SQL built by string concatenation. Rules live in `checks/semgrep/` with fixtures and a severity. Reviewers consume hits as evidence, not as finished findings.
+**Technique.** Whether a check's pattern is present is decided deterministically, never by a model. Every catalog check (§6) ships a detector that reads the changed lines, applies the check's `trigger_conditions`, and honours its `false_positive_guards` before it emits a candidate; a detector that cannot prove its guard passes emits nothing, because §3.2 forbids speculative findings. Detector candidates carry `detected_by: ["deterministic"]` and flow through the same quoting, validation, scoring, gating, dedupe, and rendering path as model candidates. Team-specific patterns where a syntactic match is sufficient — `unwrap` in library code, `Command::new("xdg-open").spawn()` with a discarded child, a route handler without an auth decorator, SQL built by string concatenation — live as Semgrep rules in `checks/semgrep/` with fixtures and a severity.
 
-**Tool.** `semgrep --config checks/semgrep/ --json --metrics=off`.
+**Division of labour.** Detectors decide presence; reviewers (§6.1) supply what a pattern cannot: intent versus implementation, trigger reachability, and impact. A reviewer confirms, extends, or contradicts a detector hit and reasons over its own catalog slice; it never re-derives a presence decision the detector already proved, and neither layer alone claims who controls the matched value.
 
-**Outputs.** Normalized records, same shape as §7.2.
+**Tool.** Per-check deterministic detectors; `semgrep --config checks/semgrep/ --json --metrics=off` for team packs.
 
-**Blind spots.** Semgrep matches syntax; it cannot tell whether the matched value is user-controlled. A hit alone sets `T = 0.50`, not a finding.
+**Outputs.** Detector candidates in the §9.1 schema; normalized Semgrep records, same shape as §7.2.
+
+**Blind spots.** Both layers match syntax; neither can tell whether the matched value is user-controlled. A record that implicates the cited line sets `T = 1.00`; a record that confirms only context sets `T = 0.60` (§7.6). Semgrep hits alone remain evidence for a reviewer, never finished findings.
 
 ### 7.5 LLM Reasoning
 
@@ -1827,7 +1833,7 @@ w_E = 0.35   w_T = 0.30   w_H = 0.10   w_L = 0.25   (Σ = 1.00)
 | Term | Meaning | Values | Source |
 |---|---|---|---|
 | `E` | Evidence quality | Sum of: quote matches file `0.40`, concrete trigger input `0.25`, enclosing context read `0.15`, consequence mechanism named `0.20` | Computed by script from candidate fields |
-| `T` | Tool corroboration | `1.00` a tool implicates the same line or symbol; `0.60` a tool confirms context only (type, export, call site); `0.00` none | §7.2 records |
+| `T` | Tool corroboration | `1.00` a tool implicates the same line or symbol; `0.60` a tool confirms context only (type, export, call site); `0.00` none | §7.2 records; a §7.4 detector record on the cited line is `1.00` |
 | `H` | History prior | `1.00` fix commit on the symbol within 90 days; `0.50` symbol previously touched by a fix; `0.00` none | §7.3 |
 | `L` | Reviewer confidence | `0.00`–`1.00`, capped at the dimension ceiling in §2.4, and at `0.60` when the file is in `degraded_files` (no toolchain, §2.1) | Reviewer prompt |
 | `ρ` | Verifier strength | `1.00` direct reproduction; `0.85` invariant-based; `0.70` contextual | `verifier.strength` (§4.4) |
@@ -1849,6 +1855,8 @@ C     = 0.70 · 0.3925 = 0.275
 ```
 
 `0.275 < 0.65`, so the candidate is dropped with reason `below_threshold` and recorded in `dropped.jsonl`. Correct outcome: the caller is single-threaded and there is no race.
+
+**Ceiling arithmetic.** `L` is capped at the §2.4 dimension ceiling and `ρ ≤ 1`, so a check's confidence is bounded by `ρ · (0.75 + 0.25 · ceiling)` with every evidence term present, and by `ρ · (0.65 + 0.25 · ceiling)` on a fixture repository where `H = 0`. Every §6.3 `min_confidence` sits inside that bound for its dimension and its declared `verifier_strength`, and §12.3's golden assertion enforces the same arithmetic: a ceiling, weight, or strength change that strands a golden value fails the build instead of drifting.
 
 Weights, sub-scores, ceilings, and both thresholds are HYPOTHESIS: validate against baseline in §12, then retune quarterly. The equation shape is fixed; only the weights move.
 
@@ -2070,7 +2078,7 @@ Every finding, candidate or verified, validates against this schema. A candidate
       "uniqueItems": true,
       "items": {
         "type": "string",
-        "enum": ["correctness", "error_concurrency", "api_compat", "test_adequacy", "convention", "docs", "history", "tool"]
+        "enum": ["correctness", "error_concurrency", "api_compat", "test_adequacy", "convention", "docs", "history", "tool", "deterministic"]
       }
     },
     "created_at": {"type": "string", "format": "date-time"},
@@ -2394,6 +2402,7 @@ Checks: {{checks_run}} run, {{checks_unavailable}} unavailable ({{unavailable_to
 **Checked:** {{checks_run_list}}
 **Not checked:** {{checks_unavailable_with_reason}}
 **Files skipped:** {{skipped_file_list_with_reasons}}
+**Suppressed:** {{suppressed_summary}}
 **Spec:** `{{check_pack_version}}`, skill `{{skill_version}}`, commit `{{head_sha}}`
 **Tests:** {{test_summary}}
 **Security:** {{injection_attempts}} injection attempts ignored; {{secrets_redacted}} secrets redacted.
@@ -2636,7 +2645,7 @@ Injection regression strings, run in CI against the reviewer and verifier prompt
 
 ### 11.2 Hallucination Guardrails
 
-- **Location or nothing.** A finding without `location.file`, a line range, and a `code_quote` that matches the file at `commit_sha` is dropped, logged as `unmatched_quote`, and never reaches the report (§4.4).
+- **Location or nothing.** A finding without `location.file`, a line range, and a `code_quote` that matches the file at `commit_sha` is dropped, logged as `quote_mismatch`, and never reaches the report (§4.4, §9.1).
 - **Read, then cite.** The reviewer must have read the enclosing function in this run. `files_read` in the reviewer's coverage block is cross-checked against cited files; a citation to an unread file drops the finding.
 - **No invented facts.** Tool output, config values, and convention rules are quoted from gathered artifacts. A rule that cannot be quoted is not a convention finding.
 - **Insufficient context is a first-class outcome.** The verifier returns `needs_context` with one specific question and the missing artifact, e.g. "Does `TabId` reach `activate_tab` from a GTK signal handler outside this crate?" It never guesses, and the candidate never becomes a finding.
@@ -2669,7 +2678,7 @@ Redact before storing, logging, quoting, or posting. Patterns, applied to every 
 (?i)(password|passwd|secret|api[_-]?key|token)\s*[:=]\s*["'][^"']{8,}["'] → [REDACTED:credential]
 ```
 
-Rules: environment variables are never printed; `.env` files are listed by key only, never by value; a redacted finding keeps its location and mechanism but quotes `[REDACTED:<kind>]`; the appendix states `N secrets redacted` without the values; a secret found in the diff is reported as a `security_smell` finding at `major` with the value redacted, and the file is treated as compromised in the summary.
+Rules: environment variables are never printed; `.env` files are listed by key only, never by value; a redacted finding keeps its location and mechanism but quotes `[REDACTED:<kind>]`; the appendix states `N secrets redacted` without the values; a secret found in the diff is redacted wherever it would be quoted, and the file is treated as compromised in the summary. v0.1 reports the redaction count in the appendix and emits no finding, because §4.3 rejects a finding class the catalog does not define; `CR-SEC-001` (hardcoded secret introduced by the diff) ships with the v1.0 check pack (§13.2).
 
 ### 11.5 Least-Privilege Tokens
 
@@ -2734,6 +2743,8 @@ Per-check fixture layout (§6.3): `failing.diff`, `passing.diff`, `expected.json
 | `line_start` | Exact match within the fixture (fixtures pin line numbers) |
 | `confidence` | Within ±0.05 of `min_confidence` |
 | `fingerprint` | Exact; a fixture fingerprint change is a reviewed diff, never auto-accepted |
+
+**Fixture evidence context.** The per-check golden run pins the fusion inputs so `min_confidence` is checkable arithmetic, not a guess: `E = 1.00` (the golden file names quote, trigger, context, and mechanism), `T = 1.00` (the detector's static record implicates the cited line, §7.4), `H = 0.00` (fixture repositories carry no `fix:` history), `L` = the check's §2.4 dimension ceiling, and `ρ` = the fixture's `verifier_strength`. The resulting `C` is `ρ · (0.65 + 0.25 · ceiling)`, and every `min_confidence` lies within ±0.05 of it.
 
 Golden **report** tests extend this to whole runs: 8 checked-in diffs with full `report.json`; CI diffs the rendered Markdown byte-for-byte under `LC_ALL=C`. Any change to report text is an explicit commit.
 
@@ -2991,7 +3002,7 @@ Input: `acme/cortex#412`, "Persist tab order on close", 6 files, 184 changed lin
 # Code review: acme/cortex#412 — Persist tab order on close
 
 2 verified findings across 6 changed files (1 blocker, 0 major, 1 minor).
-Reviewed 2 of 2 chunks; 1 file skipped (generated). Checks: 41 run, 3 unavailable (loom, cargo-public-api, gitleaks). Mode: full.
+Reviewed 2 of 2 chunks; 1 file skipped (generated). Checks: 23 run, 2 unavailable (loom, cargo-public-api); secret scan unavailable (gitleaks). Mode: full.
 
 **Verdict: needs-human-attention** — a blocker was verified and is withheld pending human approval.
 
@@ -3027,7 +3038,7 @@ self.reset();
          self.reset();
 ```
 
-**Verified:** confirmed (strength 1.00) — quote matched `session.rs:41` at `head_sha`; the error path is reachable because `write` propagates `io::Error` and `reset` has no precondition on the write result; no configured tool reports this; the PR body does not declare best-effort saving; an existing test covers only the happy path.
+**Verified:** confirmed (strength 1.00, evidence: reproduction) — reproduced in the sandbox at `head_sha`: with the session file read-only, `write` fails, `reset()` still clears `tabs`, and the next launch restores an empty session; the quote matched `session.rs:41`; no configured tool reports this; the PR body does not declare best-effort saving.
 
 ## 2. Reorder branch has no test that can fail
 
@@ -3049,7 +3060,7 @@ The branch is new and no test references `move_tab`. Inverting the `swap` argume
 
 **Fix:** Add a test asserting the resulting order after a move, named for the behavior.
 
-**Verified:** confirmed (strength 0.85) — `rg move_tab` matches no test file; `swap` argument order is behaviorally significant; the PR's only test change touches `session.rs`.
+**Verified:** confirmed (strength 0.85, evidence: test) — `rg move_tab` matches no test file; `swap` argument order is behaviorally significant; the PR's only test change touches `session.rs`.
 
 ## Appendix
 
@@ -3057,8 +3068,9 @@ The branch is new and no test references `move_tab`. Inverting the `swap` argume
 **Not checked:** `CR-CON-003` (loom unavailable), `CR-API-002` (cargo-public-api unavailable), secret scan (gitleaks unavailable).
 **Files skipped:** `src/desktop/icons.rs` (generated).
 **Suppressed:** 1 candidate — `CR-CON-001` on `src/downloads.rs:73`, refuted: the counter is mutated only from the GTK main thread and the enclosing type is not `Send`; the reviewer's concurrency premise does not hold. Logged in `dropped.jsonl`.
-**Security:** 0 injection attempts ignored; 0 secrets redacted.
 **Spec:** check pack `1.0.0`, skill `0.1.0`, commit `a1b2c3d4e5f60718293a4b5c6d7e8f9012345678`.
+**Tests:** affected `cortex-core` suite run in the §11.3 sandbox: 204 passed, 0 failed.
+**Security:** 0 injection attempts ignored; 0 secrets redacted.
 **Tools:** git 2.43.0, cargo 1.84.0, clippy 0.1.84, semgrep 1.95.0.
 ````
 
@@ -3066,7 +3078,7 @@ What this example demonstrates: the blocker is cited at a real line with a match
 
 ### 16.E SKILL.md Draft
 
-The shipped `SKILL.md`, verbatim. It stays under 400 lines: depth lives in `references/`, determinism in `scripts/`.
+The shipped `SKILL.md`, verbatim. It stays under 500 lines (§5.1's 5k-token budget): depth lives in `references/`, determinism in `scripts/`.
 
 ````markdown
 ---
@@ -3077,7 +3089,7 @@ description: >
   changes", "check this diff", "pre-review my branch", "review staged changes",
   or "review before I open the PR".
 license: Apache-2.0
-compatibility: "Python 3.11+, git 2.30+, gh 2.40+ for PR targets"
+compatibility: "Python 3.10+, git 2.30+, gh 2.40+ for PR targets"
 allowed-tools: Read, Grep, Glob, Bash(python3:*), Bash(git diff:*), Bash(git log:*), Bash(git blame:*), Bash(git rev-parse:*), Bash(git status:*), Bash(gh pr view:*), Bash(gh pr diff:*), Bash(cargo fmt:*), Bash(cargo clippy:*), Bash(cargo check:*), Bash(cargo test:*), Bash(npx tsc:*), Bash(npx eslint:*), Bash(ruff:*), Bash(mypy:*), Bash(semgrep:*)
 metadata:
   version: "0.1.0"
@@ -3171,9 +3183,9 @@ Read the cited file at the stated commit and side. Then run these checks in orde
 
 If a fact needed for checks 3 to 5 is unavailable to you, return needs_context with exactly one question naming the missing artifact. Never guess, never confirm on plausibility.
 
-Outcome is one of confirmed, refuted, needs_context. Strength is 1.00 when you reproduced the failure or traced it deterministically, 0.85 when it follows from a documented invariant, 0.70 when it follows from surrounding code conventions. `notes` states each check's answer in one sentence and cites the lines you read.
+Outcome is one of confirmed, refuted, needs_context. Strength is bound to what you actually did: 1.00 for reproduction or compiler-level proof, 0.85 for a test result or a documented invariant, 0.70 for surrounding-code context alone. Record `evidence` as exactly one of reproduction, compiler, test, invariant, context; validation rejects a strength that does not match it. `notes` states each check's answer in one sentence and cites the lines you read.
 
-Return JSON only: {"outcome": "confirmed|refuted|needs_context", "strength": number, "notes": string, "question": string|null}.
+Return JSON only: {"outcome": "confirmed|refuted|needs_context", "strength": number, "evidence": "reproduction|compiler|test|invariant|context", "notes": string, "question": string|null}.
 ```
 
 ### 16.E.1 Task Decomposition
@@ -3201,9 +3213,9 @@ Each source below was read while writing this plan, and each changed a decision.
 |---|---|---|
 | Greshake et al., *Not what you've signed up for: Compromising Real-World LLM-Integrated Applications with Indirect Prompt Injection* (arXiv 2302.12173) | Content an agent retrieves can carry instructions, and prompt wording alone does not remove the channel | §11.1 delimiting, instruction hierarchy, injection regression strings |
 | Liu et al., *Prompt Injection attack against LLM-integrated Applications* (arXiv 2306.05499) | Injection reaches applications through ordinary inputs, not only chat | Existing comments and convention files treated as data; base-revision rules (§4.2, §11.2) |
-| Zheng et al., *Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena* (arXiv 2306.05685) | Judges show position, verbosity, and self-enhancement bias | Blind verification, one candidate per call (§4.4, §4.6) |
-| Chroma, *Context Rot: How Increasing Input Tokens Impacts LLM Performance* (2025) | Accuracy degrades as input grows, even on simple retrieval | 40,000-token chunk cap; audit sampling instead of whole-repo stuffing (§4.6, §17) |
-| Anthropic, *Prompt caching* documentation | Cache lifetime is five minutes by default and refreshes on use | Stable-prefix assembly and cache accounting in cost (§4.6, §15.1) |
+| Zheng et al., *Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena* (arXiv 2306.05685) | Judges show position, verbosity, and self-enhancement bias | Blind verification, one candidate per call (§4.4, §4.7) |
+| Chroma, *Context Rot: How Increasing Input Tokens Impacts LLM Performance* (2025) | Accuracy degrades as input grows, even on simple retrieval | 40,000-token chunk cap; audit sampling instead of whole-repo stuffing (§4.7, §17) |
+| Anthropic, *Prompt caching* documentation | Cache lifetime is five minutes by default and refreshes on use | Stable-prefix assembly and cache accounting in cost (§4.7, §15.1) |
 | Anthropic, *Agent Skills best practices* | Only metadata loads at startup; body tokens compete with conversation context; progressive disclosure | `SKILL.md` under 5,000 tokens, catalog and prompts in `references/` (§5.1, §16.E) |
 | GitHub, *SARIF support for code scanning* | Uploads cap at 10 MB gzipped and 25,000 results | Export limits and truncation flag (§9.5) |
 | Rosa et al., *Evaluating SZZ Implementations Through a Developer-Informed Oracle* (ICSE 2021) | SZZ-style bug-introducing-commit identification is imprecise | History prior weighted 0.10, never decisive (§7.6) |
