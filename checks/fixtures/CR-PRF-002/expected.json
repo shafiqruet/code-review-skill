@@ -1,0 +1,17 @@
+{
+  "check_id": "CR-PRF-002",
+  "severity": "major",
+  "dimension": "performance",
+  "location": {
+    "file": "src/wire.rs",
+    "line_start": 28,
+    "line_end": 28,
+    "side": "RIGHT"
+  },
+  "code_quote": "let mut buffer = Vec::with_capacity(header.length as usize);",
+  "trigger_scenario": "A 4-byte header claims a 4 GiB length; the server allocates the full capacity before reading the body.",
+  "verifier_outcome": "confirmed",
+  "verifier_strength": 0.85,
+  "min_confidence": 0.7,
+  "allowed_additional": []
+}

@@ -1,0 +1,17 @@
+{
+  "check_id": "CR-RES-001",
+  "severity": "minor",
+  "dimension": "resource_management",
+  "location": {
+    "file": "src/desktop/content.rs",
+    "line_start": 209,
+    "line_end": 209,
+    "side": "RIGHT"
+  },
+  "code_quote": "Command::new(\"xdg-open\").arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())",
+  "trigger_scenario": "A long desktop session opens 200 external links; each spawn leaves a zombie until the process exits.",
+  "verifier_outcome": "confirmed",
+  "verifier_strength": 0.85,
+  "min_confidence": 0.7,
+  "allowed_additional": []
+}

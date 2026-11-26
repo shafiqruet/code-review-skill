@@ -1,0 +1,17 @@
+{
+  "check_id": "CR-ERR-002",
+  "severity": "major",
+  "dimension": "error_handling",
+  "location": {
+    "file": "src/routes.rs",
+    "line_start": 52,
+    "line_end": 52,
+    "side": "RIGHT"
+  },
+  "code_quote": "let user = self.users.get(req.id).unwrap();",
+  "trigger_scenario": "A request for a deleted user id reaches the lookup, returns None, and panics the request worker.",
+  "verifier_outcome": "confirmed",
+  "verifier_strength": 0.85,
+  "min_confidence": 0.7,
+  "allowed_additional": []
+}

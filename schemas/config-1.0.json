@@ -1,0 +1,175 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.org/code-review-skill/schemas/config-1.0.json",
+  "title": "CodeReviewConfig",
+  "description": "Complete inputs contract for the code-review skill. All keys are optional; defaults shown apply.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {"type": "integer", "const": 1, "default": 1},
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {"type": "string", "enum": ["branch", "commit_range", "staged", "pr", "mr"]},
+        "base": {"type": "string", "default": "origin/main", "description": "Base ref for branch and commit_range targets."},
+        "head": {"type": "string", "default": "HEAD"},
+        "commit_range": {"type": "string", "pattern": "^[0-9a-f]{7,40}\\.\\.[0-9a-f]{7,40}$"},
+        "pr": {"type": "integer", "minimum": 1},
+        "mr": {"type": "integer", "minimum": 1},
+        "path_filters": {"type": "array", "items": {"type": "string"}, "default": [], "description": "git pathspecs; \"!\" excludes."},
+        "linked_issues": {"type": "array", "items": {"type": "integer"}, "default": []}
+      }
+    },
+    "reviewers": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "array",
+          "items": {"type": "string", "enum": ["correctness", "error_concurrency", "api_compat", "test_adequacy", "convention", "docs", "history"]},
+          "default": ["correctness", "error_concurrency", "test_adequacy", "convention"],
+          "description": "Explicit list bypasses the §4.2 selection rules."
+        },
+        "verifier": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {"type": "boolean", "default": true},
+            "max_disproof_attempts": {"type": "integer", "minimum": 1, "maximum": 5, "default": 3}
+          }
+        }
+      }
+    },
+    "risk": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "use_codeowners": {"type": "boolean", "default": true, "description": "Raise paths owned by critical-service teams; see §4.2."},
+        "overrides": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path_glob", "tier"],
+            "properties": {
+              "path_glob": {"type": "string"},
+              "tier": {"type": "string", "enum": ["low", "medium", "high", "critical"]}
+            }
+          }
+        }
+      }
+    },
+    "checks": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "disabled": {"type": "array", "items": {"type": "string", "pattern": "^CR-[A-Z]{3}-[0-9]{3}$"}, "default": [], "description": "Check ids to skip, e.g. [\"CR-PRF-001\"]."},
+        "custom_paths": {"type": "array", "items": {"type": "string"}, "default": ["checks/"], "description": "Directories holding team check packs (§6 extension)."}
+      }
+    },
+    "state": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {"type": "string", "default": ".code-review/state.json"},
+        "reuse_existing": {"type": "boolean", "default": true, "description": "Skip work already completed for the same head and diff hash."}
+      }
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_reviewer_calls": {"type": "integer", "minimum": 1, "default": 60},
+        "max_total_input_tokens": {"type": "integer", "minimum": 1000, "default": 600000},
+        "max_wall_clock_seconds": {"type": "integer", "minimum": 60, "default": 1800},
+        "max_audit_files": {"type": "integer", "minimum": 1, "default": 120},
+        "max_audit_minutes": {"type": "integer", "minimum": 5, "default": 90}
+      }
+    },
+    "severity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "report_at": {"type": "string", "enum": ["blocker", "major", "minor", "nit"], "default": "minor"},
+        "block_at": {"type": "string", "enum": ["blocker", "major"], "default": "blocker"},
+        "confidence": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "report_at": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.65},
+            "block_at": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.85}
+          }
+        },
+        "max_findings": {"type": "integer", "minimum": 1, "maximum": 50, "default": 12}
+      }
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_files": {"type": "integer", "minimum": 1, "default": 200},
+        "max_changed_lines": {"type": "integer", "minimum": 1, "default": 5000},
+        "max_diff_bytes": {"type": "integer", "minimum": 1, "default": 1500000},
+        "skip_generated": {"type": "boolean", "default": true},
+        "skip_vendored": {"type": "boolean", "default": true},
+        "skip_lockfiles": {"type": "boolean", "default": true}
+      }
+    },
+    "tooling": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "detect": {"type": "string", "enum": ["auto", "explicit"], "default": "auto"},
+        "commands": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "format_check": {"type": ["string", "null"], "default": null},
+            "lint": {"type": ["string", "null"], "default": null},
+            "typecheck": {"type": ["string", "null"], "default": null},
+            "test": {"type": ["string", "null"], "default": null}
+          }
+        },
+        "timeout_seconds": {"type": "integer", "minimum": 30, "maximum": 3600, "default": 900},
+        "execute_project_code": {"type": "boolean", "default": false, "description": "Opt-in for running tests and project scripts; subject to §11."}
+      }
+    },
+    "conventions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "files": {"type": "array", "items": {"type": "string"}, "default": ["CLAUDE.md", "AGENTS.md", "CONTRIBUTING.md", ".claude/rules/*.md"]},
+        "precedence": {"type": "array", "items": {"type": "string"}, "default": ["CLAUDE.md", "AGENTS.md", "CONTRIBUTING.md", ".claude/rules/*.md"], "description": "Nearest file in the order wins when rules conflict."},
+        "codeowners": {"type": "array", "items": {"type": "string"}, "default": ["CODEOWNERS", ".github/CODEOWNERS", "docs/CODEOWNERS"]},
+        "quote_rule": {"type": "boolean", "default": true}
+      }
+    },
+    "suppression": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "inline_marker": {"type": "string", "default": "code-review: ignore"},
+        "allowlist_file": {"type": "string", "default": ".code-review-allowlist.yaml"},
+        "max_allowlist_entries": {"type": "integer", "minimum": 1, "default": 200}
+      }
+    },
+    "focus": {
+      "type": "array",
+      "items": {"type": "string", "enum": ["correctness", "error_handling", "concurrency", "resources", "performance", "api_compat", "tests", "design", "docs", "conventions", "security"]},
+      "default": [],
+      "description": "Non-empty list narrows reviewers to the listed dimensions; it never widens scope beyond the diff."
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "formats": {"type": "array", "items": {"type": "string", "enum": ["json", "markdown", "sarif"]}, "default": ["json", "markdown"]},
+        "dir": {"type": "string", "default": ".code-review/runs"},
+        "post_comment": {"type": "boolean", "default": false}
+      }
+    }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.org/code-review-skill/schemas/check-1.0.json",
+  "title": "CheckDefinition",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "version", "name", "dimension", "default_severity", "languages", "description", "trigger_conditions", "evidence_required", "false_positive_guards", "remediation_template", "references", "test_fixtures", "tags"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^CR-(COR|BND|CON|RES|ERR|PRF|API|TST|CMP|MNT|DOC|SEC)-[0-9]{3}$", "description": "900-999 is reserved for local packs (§6.4)."},
+    "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+    "name": {"type": "string", "minLength": 4, "maxLength": 80},
+    "dimension": {"type": "string", "enum": ["correctness", "error_handling", "concurrency", "resource_management", "performance", "api_compatibility", "test_adequacy", "maintainability", "documentation", "convention", "security_smell"]},
+    "default_severity": {"type": "string", "enum": ["blocker", "major", "minor", "nit"]},
+    "languages": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "enum": ["rust", "typescript", "python", "go", "java", "csharp", "kotlin", "swift", "php", "ruby", "c", "cpp", "zig", "dart", "any"]}},
+    "description": {"type": "string", "minLength": 20},
+    "trigger_conditions": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 10}, "description": "Conditions that all hold before the reviewer reasons about the hunk."},
+    "evidence_required": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "enum": ["code_quote", "diff_hunk", "trigger_input", "caller_path", "convention_rule", "tool_output"]}},
+    "false_positive_guards": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 10}, "description": "Each guard names a fact that refutes the check."},
+    "remediation_template": {"type": "string", "minLength": 20, "description": "Imperative fix text; the reviewer instantiates it and never hedges."},
+    "references": {"type": "array", "minItems": 1, "items": {"type": "string", "format": "uri"}},
+    "test_fixtures": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "string"}, "description": "Exactly failing.diff, passing.diff, expected.json."},
+    "tags": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}},
+    "deprecated": {"type": "boolean", "default": false},
+    "replaced_by": {"type": "string", "pattern": "^CR-[A-Z]{3}-[0-9]{3}$"}
+  }
+}

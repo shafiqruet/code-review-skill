@@ -1,0 +1,17 @@
+{
+  "check_id": "CR-TST-001",
+  "severity": "minor",
+  "dimension": "test_adequacy",
+  "location": {
+    "file": "src/url.rs",
+    "line_start": 91,
+    "line_end": 91,
+    "side": "RIGHT"
+  },
+  "code_quote": "pub fn strip_referrer(input: &str) -> String {",
+  "trigger_scenario": "Invert the match arms so None returns an empty string; the suite still passes because no test calls strip_referrer.",
+  "verifier_outcome": "confirmed",
+  "verifier_strength": 0.85,
+  "min_confidence": 0.7,
+  "allowed_additional": []
+}

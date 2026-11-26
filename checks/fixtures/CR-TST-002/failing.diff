@@ -1,0 +1,6 @@
+--- a/tests/parse_test.rs
++++ b/tests/parse_test.rs
+@@ -12,5 +12,7 @@ fn parses_port() {
++    let result = parse_port("0");
++    assert!(result.is_ok() || result.is_err());
+ }

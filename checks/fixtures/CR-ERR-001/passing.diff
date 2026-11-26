@@ -1,0 +1,10 @@
+--- a/src/session.rs
++++ b/src/session.rs
+@@ -31,8 +31,9 @@ impl SessionStore {
+     pub fn save_and_reset(&mut self) -> Result<(), BrowserError> {
+-        let _ = self.write(self.path());
++        self.write(self.path())?;
+         self.reset();
+         Ok(())
+     }
+ }

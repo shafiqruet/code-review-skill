@@ -1,0 +1,17 @@
+{
+  "check_id": "CR-BND-001",
+  "severity": "major",
+  "dimension": "correctness",
+  "location": {
+    "file": "src/tabs.rs",
+    "line_start": 45,
+    "line_end": 45,
+    "side": "RIGHT"
+  },
+  "code_quote": "&self.tabs[..count + 1]",
+  "trigger_scenario": "visible(3) on a strip holding 3 tabs computes the range end 4 and panics.",
+  "verifier_outcome": "confirmed",
+  "verifier_strength": 0.85,
+  "min_confidence": 0.85,
+  "allowed_additional": []
+}

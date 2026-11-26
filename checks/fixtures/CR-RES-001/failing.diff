@@ -1,0 +1,8 @@
+--- a/src/desktop/content.rs
++++ b/src/desktop/content.rs
+@@ -208,7 +208,7 @@ impl ContentView {
+     fn open_external(&self, url: &str) -> Result<(), String> {
+-        Command::new("xdg-open").arg(url).status().map(|_| ()).map_err(|e| e.to_string())
++        Command::new("xdg-open").arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
+     }
+ }

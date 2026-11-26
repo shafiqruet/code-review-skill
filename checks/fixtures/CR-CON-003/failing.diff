@@ -1,0 +1,6 @@
+--- a/src/jobs.rs
++++ b/src/jobs.rs
+@@ -22,5 +22,6 @@ async fn load(path: PathBuf) -> Result<Vec<u8>, Error> {
++    let bytes = std::fs::read(path)?;
+     Ok(bytes)
+ }

@@ -1,0 +1,19 @@
+{
+  "check_id": "CR-COR-001",
+  "severity": "major",
+  "dimension": "correctness",
+  "location": {
+    "file": "src/state.rs",
+    "line_start": 120,
+    "line_end": 120,
+    "side": "RIGHT"
+  },
+  "code_quote": "let tab = &mut self.tabs[idx.unwrap()];",
+  "trigger_scenario": "activate_tab(id) for a tab closed earlier in the session: position() returns None and unwrap panics.",
+  "verifier_outcome": "confirmed",
+  "verifier_strength": 0.85,
+  "min_confidence": 0.85,
+  "allowed_additional": [
+    "CR-CMP-001"
+  ]
+}

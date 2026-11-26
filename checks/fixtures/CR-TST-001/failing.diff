@@ -1,0 +1,12 @@
+--- a/src/url.rs
++++ b/src/url.rs
+@@ -88,6 +88,12 @@ pub fn normalize(input: &str) -> String {
+     trimmed.to_string()
+ }
++
++pub fn strip_referrer(input: &str) -> String {
++    match input.split_once("?ref=") {
++        Some((head, _)) => head.to_string(),
++        None => input.to_string(),
++    }
++}

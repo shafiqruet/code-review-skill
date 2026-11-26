@@ -1,0 +1,9 @@
+--- a/bookmarks/views.py
++++ b/bookmarks/views.py
+@@ -20,7 +20,10 @@ def workspace_summary(request, workspace_id):
+-    tabs = Tab.objects.filter(workspace_id=workspace_id)
++    tabs = Tab.objects.filter(workspace_id=workspace_id).prefetch_related("bookmarks")
++    rows = []
+     for tab in tabs:
++        rows.append({"title": tab.title, "bookmarks": len(tab.bookmarks.all())})
+     return JsonResponse({"tabs": rows})

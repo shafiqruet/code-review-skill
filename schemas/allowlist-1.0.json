@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.org/code-review-skill/schemas/allowlist-1.0.json",
+  "title": "CodeReviewAllowlist",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "entries"],
+  "properties": {
+    "version": {"type": "integer", "const": 1},
+    "entries": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fingerprint": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+          "check_id": {"type": "string", "pattern": "^CR-[A-Z]{3}-[0-9]{3}$"},
+          "path_glob": {"type": "string"},
+          "reason": {"type": "string", "minLength": 1},
+          "expires": {"type": "string", "format": "date"}
+        },
+        "oneOf": [
+          {"required": ["fingerprint"]},
+          {"required": ["check_id", "path_glob"]}
+        ]
+      }
+    }
+  }
+}

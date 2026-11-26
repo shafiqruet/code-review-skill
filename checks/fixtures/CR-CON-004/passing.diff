@@ -1,0 +1,7 @@
+--- a/src/cache.rs
++++ b/src/cache.rs
+@@ -30,5 +30,8 @@ async fn refresh(&self) -> Result<(), Error> {
++        let fresh = self.fetch().await?;
++        let mut guard = self.entries.lock().unwrap();
++        guard.insert(fresh.key, fresh.value);
+     Ok(())

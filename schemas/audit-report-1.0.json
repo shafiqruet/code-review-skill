@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.org/code-review-skill/schemas/audit-report-1.0.json",
+  "title": "AuditReport",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "run", "target", "coverage", "summary", "scorecard", "findings", "improvements", "baseline", "errors"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run_id", "skill_version", "check_pack_version", "started_at", "finished_at"],
+      "properties": {
+        "run_id": {"type": "string", "pattern": "^[0-9T:Z-]+-[0-9a-f]{7}$"},
+        "skill_version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+        "check_pack_version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+        "started_at": {"type": "string", "format": "date-time"},
+        "finished_at": {"type": "string", "format": "date-time"}
+      }
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["root", "head_sha", "branch"],
+      "properties": {
+        "root": {"type": "string", "minLength": 1},
+        "head_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "branch": {"type": ["string", "null"]}
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_files", "reviewed_files", "tool_coverage_pct", "budget_hit"],
+      "properties": {
+        "source_files": {"type": "integer", "minimum": 0},
+        "reviewed_files": {"type": "integer", "minimum": 0},
+        "tool_coverage_pct": {"type": "number", "minimum": 0, "maximum": 100},
+        "degraded_files": {"type": "array", "items": {"type": "string"}},
+        "budget_hit": {"type": "boolean"}
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["high", "medium", "low", "new", "existing", "fixed", "improvements"],
+      "properties": {
+        "high": {"type": "integer", "minimum": 0},
+        "medium": {"type": "integer", "minimum": 0},
+        "low": {"type": "integer", "minimum": 0},
+        "new": {"type": "integer", "minimum": 0},
+        "existing": {"type": "integer", "minimum": 0},
+        "fixed": {"type": "integer", "minimum": 0},
+        "improvements": {"type": "integer", "minimum": 0}
+      }
+    },
+    "scorecard": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["area", "files", "high", "medium", "low"],
+        "properties": {
+          "area": {"type": "string", "minLength": 1},
+          "files": {"type": "integer", "minimum": 0},
+          "high": {"type": "integer", "minimum": 0},
+          "medium": {"type": "integer", "minimum": 0},
+          "low": {"type": "integer", "minimum": 0}
+        }
+      }
+    },
+    "findings": {"type": "array", "items": {"$ref": "finding-1.0.json"}},
+    "improvements": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "title", "evidence", "impact", "effort", "first_step"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^IMP-[0-9]{2}$"},
+          "title": {"type": "string", "minLength": 10, "maxLength": 120},
+          "evidence": {"type": "string", "minLength": 10, "maxLength": 500},
+          "impact": {"type": "string", "enum": ["high", "medium", "low"]},
+          "effort": {"type": "string", "enum": ["S", "M", "L"]},
+          "first_step": {"type": "string", "minLength": 10, "maxLength": 300}
+        }
+      }
+    },
+    "baseline": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "date"],
+      "properties": {
+        "path": {"type": "string"},
+        "date": {"type": "string", "format": "date-time"}
+      }
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["phase", "code", "message"],
+        "properties": {
+          "phase": {"type": "string", "enum": ["inventory", "tool_sweep", "ranking", "review", "verify", "report"]},
+          "code": {"type": "string"},
+          "message": {"type": "string"}
+        }
+      }
+    }
+  }
+}

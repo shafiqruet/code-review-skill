@@ -1,0 +1,8 @@
+--- a/src/routes.rs
++++ b/src/routes.rs
+@@ -52,5 +52,9 @@ fn show(req: Request) -> Response {
++    let Some(user) = self.users.get(req.id) else {
++        return Response::not_found();
++    };
+     render(user)
+ }

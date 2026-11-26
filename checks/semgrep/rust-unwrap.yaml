@@ -1,0 +1,13 @@
+rules:
+  - id: rust.unwrap_in_library
+    languages: [rust]
+    severity: WARNING
+    message: unwrap() in library code bypasses the error contract
+    pattern: $X.unwrap()
+    paths:
+      exclude:
+        - "**/tests/**"
+        - "**/*_test.rs"
+    metadata:
+      license: Apache-2.0
+      check_id: CR-CMP-001

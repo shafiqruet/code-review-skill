@@ -1,0 +1,17 @@
+{
+  "check_id": "CR-CON-001",
+  "severity": "major",
+  "dimension": "concurrency",
+  "location": {
+    "file": "src/downloads.rs",
+    "line_start": 72,
+    "line_end": 73,
+    "side": "RIGHT"
+  },
+  "code_quote": "let completed = self.stats.lock().unwrap().completed;\n        self.stats.lock().unwrap().completed = completed + 1;",
+  "trigger_scenario": "Two completion callbacks run on different WebKit threads; both read completed=41 before either writes, so the counter lands on 42 instead of 43.",
+  "verifier_outcome": "confirmed",
+  "verifier_strength": 0.85,
+  "min_confidence": 0.85,
+  "allowed_additional": []
+}

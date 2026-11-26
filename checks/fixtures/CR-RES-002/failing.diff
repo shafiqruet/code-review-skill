@@ -1,0 +1,6 @@
+--- a/src/ingest.rs
++++ b/src/ingest.rs
+@@ -40,5 +40,6 @@ fn ingest(&mut self, item: Event) {
++    self.pending.push(item);
+     self.drain_once();
+ }

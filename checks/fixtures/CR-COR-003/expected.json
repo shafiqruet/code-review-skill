@@ -1,0 +1,17 @@
+{
+  "check_id": "CR-COR-003",
+  "severity": "major",
+  "dimension": "correctness",
+  "location": {
+    "file": "src/server.rs",
+    "line_start": 8,
+    "line_end": 8,
+    "side": "LEFT"
+  },
+  "code_quote": "if port == 0 {",
+  "trigger_scenario": "Removing the port-zero guard lets bind(0) reach the engine, which binds an ephemeral port the caller never learns.",
+  "verifier_outcome": "confirmed",
+  "verifier_strength": 0.85,
+  "min_confidence": 0.7,
+  "allowed_additional": []
+}

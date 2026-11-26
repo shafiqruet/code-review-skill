@@ -1,0 +1,25 @@
+stages:
+  - verify
+
+code-review-check:
+  stage: verify
+  image: python:3.12-slim
+  before_script:
+    - pip install --no-cache-dir PyYAML
+  script:
+    - python scripts/pipeline.py --check
+    - python -m unittest discover -s tests -v
+    - python -m compileall -q scripts cli
+    - |
+      python - <<'PY'
+      import sys
+      sys.path.insert(0, "tests")
+      from support import ROOT, make_report
+      from render_report import render_markdown
+      report, manifest, triage = make_report()
+      assert render_markdown(report, manifest, triage) == (ROOT / "examples" / "report.md").read_text(encoding="utf-8")
+      print("golden report is byte-identical")
+      PY
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

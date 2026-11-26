@@ -1,0 +1,8 @@
+--- a/src/counter.rs
++++ b/src/counter.rs
+@@ -4,5 +4,6 @@ impl Counter {
+     pub fn advance(&mut self, parsed: u32) -> u32 {
++        let next = parsed + 1;
++        self.value = next;
+         self.value
+     }

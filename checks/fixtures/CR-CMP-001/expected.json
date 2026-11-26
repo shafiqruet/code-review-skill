@@ -1,0 +1,24 @@
+{
+  "check_id": "CR-CMP-001",
+  "severity": "minor",
+  "dimension": "convention",
+  "location": {
+    "file": "src/gates.rs",
+    "line_start": 67,
+    "line_end": 67,
+    "side": "RIGHT"
+  },
+  "code_quote": "self.limits.check(sample).unwrap()",
+  "trigger_scenario": "A sample outside the configured ladder reaches evaluate, and the library panics instead of returning GateError.",
+  "verifier_outcome": "confirmed",
+  "verifier_strength": 0.85,
+  "min_confidence": 0.9,
+  "allowed_additional": [
+    "CR-ERR-001"
+  ],
+  "convention_citation": {
+    "file": "AGENTS.md",
+    "line": 1,
+    "rule_text": "Follow standard Rust conventions. `cargo fmt` defaults, `clippy::all`, `Result` for error handling (no `unwrap()` in library code), descriptive names."
+  }
+}

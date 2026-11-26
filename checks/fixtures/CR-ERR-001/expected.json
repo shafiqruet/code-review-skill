@@ -1,0 +1,17 @@
+{
+  "check_id": "CR-ERR-001",
+  "severity": "major",
+  "dimension": "error_handling",
+  "location": {
+    "file": "src/session.rs",
+    "line_start": 32,
+    "line_end": 32,
+    "side": "RIGHT"
+  },
+  "code_quote": "let _ = self.write(self.path());",
+  "trigger_scenario": "The session directory is read-only: write fails, reset still clears the in-memory tabs, and the user loses the session on restart.",
+  "verifier_outcome": "confirmed",
+  "verifier_strength": 0.85,
+  "min_confidence": 0.85,
+  "allowed_additional": []
+}

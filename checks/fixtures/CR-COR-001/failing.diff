@@ -1,0 +1,9 @@
+--- a/src/state.rs
++++ b/src/state.rs
+@@ -118,6 +118,9 @@ impl BrowserState {
+     pub fn activate_tab(&mut self, id: TabId) {
++        let idx = self.tabs.iter().position(|t| t.id == id);
++        let tab = &mut self.tabs[idx.unwrap()];
++        tab.last_active = Instant::now();
+     }
+ }

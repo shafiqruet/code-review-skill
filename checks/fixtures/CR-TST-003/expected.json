@@ -1,0 +1,17 @@
+{
+  "check_id": "CR-TST-003",
+  "severity": "minor",
+  "dimension": "test_adequacy",
+  "location": {
+    "file": "tests/session_test.rs",
+    "line_start": 20,
+    "line_end": 20,
+    "side": "LEFT"
+  },
+  "code_quote": "assert_eq!(restored.tabs.len(), 2);",
+  "trigger_scenario": "The only assertion that checked restored tab count is removed while session restore still exists.",
+  "verifier_outcome": "confirmed",
+  "verifier_strength": 0.85,
+  "min_confidence": 0.7,
+  "allowed_additional": []
+}

@@ -1,0 +1,152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.org/code-review-skill/schemas/report-1.0.json",
+  "title": "CodeReviewReport",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "run", "target", "eligibility", "verdict", "partial", "summary", "dimensions_covered", "files", "findings", "suppressed", "errors"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run_id", "skill_version", "check_pack_version", "mode", "started_at", "finished_at"],
+      "properties": {
+        "run_id": {"type": "string", "pattern": "^[0-9T:Z-]+-[0-9a-f]{7}$"},
+        "skill_version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+        "check_pack_version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
+        "mode": {"type": "string", "enum": ["full", "deterministic", "explain"]},
+        "started_at": {"type": "string", "format": "date-time"},
+        "finished_at": {"type": "string", "format": "date-time"}
+      }
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "base_sha", "head_sha", "diff_hash"],
+      "properties": {
+        "kind": {"type": "string", "enum": ["branch", "commit_range", "staged", "pr", "mr"]},
+        "base_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "head_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "pr": {"type": ["integer", "null"], "minimum": 1},
+        "mr": {"type": ["integer", "null"], "minimum": 1},
+        "url": {"type": ["string", "null"], "format": "uri"},
+        "diff_hash": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+      }
+    },
+    "eligibility": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verdict", "reasons"],
+      "properties": {
+        "verdict": {"type": "string", "enum": ["eligible", "skipped_no_diff", "skipped_closed", "skipped_draft", "skipped_trivial", "skipped_generated", "skipped_already_reviewed"]},
+        "reasons": {"type": "array", "items": {"type": "string", "minLength": 1}}
+      }
+    },
+    "verdict": {"type": ["string", "null"], "enum": ["approve-ready", "needs-changes", "needs-human-attention", null], "description": "Computed from findings, never read from model text (§9.3); null when eligibility is not eligible."},
+    "tests": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ran"],
+      "description": "Test evidence for the reviewed tree; ran=false when execution was not opted in (§11.3).",
+      "properties": {
+        "ran": {"type": "boolean"},
+        "passed": {"type": "integer", "minimum": 0},
+        "failed": {"type": "integer", "minimum": 0},
+        "skipped": {"type": "integer", "minimum": 0},
+        "note": {"type": "string", "maxLength": 500}
+      }
+    },
+    "tools": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "status"],
+        "properties": {
+          "name": {"type": "string"},
+          "version": {"type": "string"},
+          "status": {"type": "string", "enum": ["ok", "unavailable", "failed"]}
+        }
+      }
+    },
+    "partial": {"type": "boolean", "description": "True when a budget cap stopped the run before every chunk was reviewed."},
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verified", "displayed", "suppressed", "by_severity"],
+      "properties": {
+        "verified": {"type": "integer", "minimum": 0},
+        "displayed": {"type": "integer", "minimum": 0},
+        "suppressed": {"type": "integer", "minimum": 0},
+        "by_severity": {
+          "type": "object",
+          "description": "Counts of displayed findings, matching displayed.",
+          "additionalProperties": false,
+          "required": ["blocker", "major", "minor", "nit"],
+          "properties": {
+            "blocker": {"type": "integer", "minimum": 0},
+            "major": {"type": "integer", "minimum": 0},
+            "minor": {"type": "integer", "minimum": 0},
+            "nit": {"type": "integer", "minimum": 0}
+          }
+        }
+      }
+    },
+    "dimensions_covered": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"type": "string", "enum": ["correctness", "error_handling", "concurrency", "resource_management", "performance", "api_compatibility", "test_adequacy", "maintainability", "documentation", "convention", "security_smell"]}
+    },
+    "files": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reviewed", "skipped"],
+      "properties": {
+        "reviewed": {"type": "array", "items": {"type": "string"}},
+        "skipped": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "reason"],
+            "properties": {
+              "path": {"type": "string"},
+              "reason": {"type": "string", "enum": ["generated", "vendored", "lockfile", "binary", "submodule", "budget"]}
+            }
+          }
+        }
+      }
+    },
+    "degraded_files": {"type": "array", "items": {"type": "string"}, "description": "Files reviewed without toolchain corroboration (no detected language toolchain, §2.1)."},
+    "findings": {"type": "array", "items": {"$ref": "finding-1.0.json"}},
+    "suppressed": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["fingerprint", "check_id", "reason"],
+        "properties": {
+          "fingerprint": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+          "check_id": {"type": "string", "pattern": "^CR-[A-Z]{3}-[0-9]{3}$"},
+          "reason": {"type": "string", "enum": ["refuted", "below_threshold", "needs_context", "duplicate_existing_comment", "suppressed_by_marker", "unchanged_since_last_review", "dismissed_previously", "nit_suppressed"]},
+          "notes": {"type": "string", "maxLength": 2000}
+        }
+      }
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["phase", "code", "message", "retryable"],
+        "properties": {
+          "phase": {"type": "string", "enum": ["gather", "triage", "review", "verify", "score", "report"]},
+          "code": {"type": "string", "enum": ["pr_metadata_unavailable", "mr_metadata_unavailable", "diff_parse_failed", "diff_too_large", "head_moved", "injection_attempt", "no_conventions_found", "reviewer_error", "verifier_error", "tool_unavailable", "timeout", "infrastructure_error", "parse_error", "config_invalid", "schema_invalid", "suppression_invalid", "suggestion_dropped", "quote_mismatch", "convention_uncited", "history_unavailable"]},
+          "message": {"type": "string", "minLength": 1},
+          "retryable": {"type": "boolean"}
+        }
+      }
+    }
+  }
+}

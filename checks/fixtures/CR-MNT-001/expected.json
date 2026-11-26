@@ -1,0 +1,17 @@
+{
+  "check_id": "CR-MNT-001",
+  "severity": "minor",
+  "dimension": "maintainability",
+  "location": {
+    "file": "src/desktop/titlebar.rs",
+    "line_start": 61,
+    "line_end": 63,
+    "side": "RIGHT"
+  },
+  "code_quote": "if key == Key::Escape {\n            self.close_overlay();\n        }",
+  "trigger_scenario": "Every Escape keypress returns at line 59, so close_overlay never runs.",
+  "verifier_outcome": "confirmed",
+  "verifier_strength": 0.85,
+  "min_confidence": 0.9,
+  "allowed_additional": []
+}

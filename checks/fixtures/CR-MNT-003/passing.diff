@@ -1,0 +1,6 @@
+--- /dev/null
++++ b/src/clock.rs
+@@ -0,0 +1,4 @@
++pub fn now() -> u64 {
++    SystemClock.now()
++}

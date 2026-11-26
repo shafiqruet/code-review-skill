@@ -1,0 +1,43 @@
+# GitHub Actions: code review
+
+# v1.0 recipe. v0.1 ships the interactive skill and CLI; this workflow is the
+# publication target, kept here so the contract is reviewable.
+name: code-review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+  checks: read
+  metadata: read
+
+jobs:
+  review:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install PyYAML
+      - name: Review
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CR_APPROVE_BLOCKERS: "0"
+        run: |
+          python scripts/pipeline.py review --pr "${{ github.event.pull_request.number }}" \
+            --output-dir .code-review/runs
+          # v1.0: finish from the bot's reviewer output and post with:
+          # python scripts/pipeline.py post --run "$RUN_ID" --approve-blockers
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: code-review
+          path: .code-review/
+          if-no-files-found: ignore

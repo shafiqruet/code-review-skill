@@ -1,0 +1,17 @@
+{
+  "check_id": "CR-CON-003",
+  "severity": "major",
+  "dimension": "concurrency",
+  "location": {
+    "file": "src/jobs.rs",
+    "line_start": 22,
+    "line_end": 22,
+    "side": "RIGHT"
+  },
+  "code_quote": "let bytes = std::fs::read(path)?;",
+  "trigger_scenario": "std::fs::read blocks the executor thread; one slow disk stalls every task on the runtime worker.",
+  "verifier_outcome": "confirmed",
+  "verifier_strength": 0.85,
+  "min_confidence": 0.7,
+  "allowed_additional": []
+}

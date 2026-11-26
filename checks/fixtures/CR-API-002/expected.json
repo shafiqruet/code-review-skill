@@ -1,0 +1,17 @@
+{
+  "check_id": "CR-API-002",
+  "severity": "major",
+  "dimension": "api_compatibility",
+  "location": {
+    "file": "src/model.rs",
+    "line_start": 8,
+    "line_end": 8,
+    "side": "LEFT"
+  },
+  "code_quote": "#[serde(rename = \"last_active\")]",
+  "trigger_scenario": "Existing session files still carry last_active; without an alias the field silently deserializes as the default, losing the timestamp.",
+  "verifier_outcome": "confirmed",
+  "verifier_strength": 0.85,
+  "min_confidence": 0.7,
+  "allowed_additional": []
+}

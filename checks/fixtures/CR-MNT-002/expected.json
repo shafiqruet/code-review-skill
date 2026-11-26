@@ -1,0 +1,17 @@
+{
+  "check_id": "CR-MNT-002",
+  "severity": "minor",
+  "dimension": "maintainability",
+  "location": {
+    "file": "src/url.rs",
+    "line_start": 100,
+    "line_end": 100,
+    "side": "RIGHT"
+  },
+  "code_quote": "pub fn remove_tracking_parameters(input: &str) -> String {",
+  "trigger_scenario": "remove_tracking_parameters duplicates strip_tracking exactly; both are reachable from src/desktop/content.rs.",
+  "verifier_outcome": "confirmed",
+  "verifier_strength": 0.85,
+  "min_confidence": 0.7,
+  "allowed_additional": []
+}

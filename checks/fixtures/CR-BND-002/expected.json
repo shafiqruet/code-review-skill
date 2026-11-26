@@ -1,0 +1,17 @@
+{
+  "check_id": "CR-BND-002",
+  "severity": "minor",
+  "dimension": "correctness",
+  "location": {
+    "file": "src/counter.rs",
+    "line_start": 5,
+    "line_end": 5,
+    "side": "RIGHT"
+  },
+  "code_quote": "let next = parsed + 1;",
+  "trigger_scenario": "A caller passes 4294967295 from a config file; the debug build panics on the addition.",
+  "verifier_outcome": "confirmed",
+  "verifier_strength": 0.85,
+  "min_confidence": 0.7,
+  "allowed_additional": []
+}
