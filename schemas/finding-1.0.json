@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.org/code-review-skill/schemas/finding-1.0.json",
+  "title": "Finding",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["finding_id", "check_id", "title", "severity", "confidence", "dimension", "location", "code_quote", "explanation", "trigger_scenario", "impact", "suggested_fix", "convention_citation", "verifier", "detected_by", "created_at", "fingerprint"],
+  "properties": {
+    "finding_id": {"type": "string", "pattern": "^F-[0-9a-f]{12}$", "description": "F- plus the first 12 hex characters of the fingerprint digest."},
+    "check_id": {"type": "string", "pattern": "^CR-(COR|BND|CON|RES|ERR|PRF|API|TST|CMP|MNT|DOC|SEC)-[0-9]{3}$"},
+    "title": {"type": "string", "minLength": 8, "maxLength": 120},
+    "severity": {"type": "string", "enum": ["blocker", "major", "minor", "nit"]},
+    "confidence": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+    "dimension": {"type": "string", "enum": ["correctness", "error_handling", "concurrency", "resource_management", "performance", "api_compatibility", "test_adequacy", "maintainability", "documentation", "convention", "security_smell"]},
+    "location": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "line_start", "side", "commit_sha"],
+      "properties": {
+        "file": {"type": "string", "minLength": 1, "pattern": "^(?!\\.?\\.?/)"},
+        "line_start": {"type": "integer", "minimum": 1},
+        "line_end": {"type": "integer", "minimum": 1},
+        "side": {"type": "string", "enum": ["LEFT", "RIGHT"]},
+        "commit_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"}
+      }
+    },
+    "scope": {"type": "string", "enum": ["diff", "repo"], "default": "diff"},
+    "code_quote": {"type": "string", "minLength": 1, "maxLength": 4000},
+    "explanation": {"type": "string", "minLength": 20, "maxLength": 2000},
+    "trigger_scenario": {"type": "string", "minLength": 10, "maxLength": 1000},
+    "impact": {"type": "string", "minLength": 10, "maxLength": 1000},
+    "suggested_fix": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["summary", "patch"],
+      "properties": {
+        "summary": {"type": "string", "minLength": 10, "maxLength": 1000},
+        "patch": {"type": ["string", "null"], "maxLength": 8000, "description": "Unified diff, one hunk, same file as location.file, replacing exactly the cited range with at least three context lines (§9.6). Null when the fix is not local and certain."}
+      }
+    },
+    "convention_citation": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["file", "rule_text"],
+      "properties": {
+        "file": {"type": "string", "minLength": 1},
+        "line": {"type": "integer", "minimum": 1},
+        "rule_text": {"type": "string", "minLength": 10}
+      }
+    },
+    "verifier": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["outcome", "strength", "notes"],
+      "properties": {
+        "outcome": {"type": "string", "enum": ["pending", "confirmed", "refuted", "needs_context"]},
+        "strength": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+        "notes": {"type": "string", "maxLength": 4000},
+        "evidence": {"type": "string", "enum": ["reproduction", "compiler", "test", "invariant", "context"], "description": "What the verifier actually did. Strength must match: reproduction or compiler → 1.00, test or invariant → 0.85, context → 0.70 (§4.4)."}
+      }
+    },
+    "detected_by": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "enum": ["correctness", "error_concurrency", "api_compat", "test_adequacy", "convention", "docs", "history", "tool", "deterministic"]}},
+    "created_at": {"type": "string", "format": "date-time"},
+    "fingerprint": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "blocking": {"type": "boolean", "default": false, "description": "Derived by score.py: severity is blocker and confidence ≥ severity.confidence.block_at. Gates CI (§10.4); the verdict only needs a displayed blocker."},
+    "reopened": {"type": "boolean", "default": false},
+    "displayed": {"type": "boolean", "default": true},
+    "anchor": {"type": "string", "description": "tree-sitter symbol id of the enclosing definition, or file-root. Consumed by fingerprints; not displayed."},
+    "effort": {"type": "string", "enum": ["S", "M", "L"], "description": "Audit-mode effort estimate."}
+  }
+}

@@ -1,0 +1,11 @@
+--- a/src/state.rs
++++ b/src/state.rs
+@@ -14,6 +14,10 @@ impl BrowserState {
+     pub fn strip_tracking(url: &str) -> String {
+         strip_known_parameters(url)
+     }
++
++    pub fn strip_known_trackers(url: &str) -> String {
++        strip_known_parameters(url)
++    }
+ }

@@ -1,0 +1,99 @@
+{
+  "degraded_files": [],
+  "dimensions_covered": [
+    "test_adequacy"
+  ],
+  "eligibility": {
+    "reasons": [],
+    "verdict": "eligible"
+  },
+  "errors": [],
+  "files": {
+    "reviewed": [
+      "src/lib.rs"
+    ],
+    "skipped": []
+  },
+  "findings": [
+    {
+      "anchor": "file-root",
+      "blocking": false,
+      "check_id": "CR-TST-001",
+      "code_quote": "pub fn double() -> u32 { 2 }",
+      "confidence": 0.7225,
+      "convention_citation": null,
+      "created_at": "2026-01-01T00:00:00Z",
+      "detected_by": [
+        "test_adequacy"
+      ],
+      "dimension": "test_adequacy",
+      "displayed": true,
+      "explanation": "The new public function is added without a test that calls it.",
+      "finding_id": "F-638d1881cb97",
+      "fingerprint": "sha256:638d1881cb97656944a68fe8d19cbfa330bbcc3cd2ea1144a252c351786e9219",
+      "impact": "A regression in double() will not be caught by CI.",
+      "location": {
+        "commit_sha": "2222222222222222222222222222222222222222",
+        "file": "src/lib.rs",
+        "line_end": 3,
+        "line_start": 3,
+        "side": "RIGHT"
+      },
+      "reopened": false,
+      "scope": "diff",
+      "severity": "minor",
+      "suggested_fix": {
+        "patch": null,
+        "summary": "Add a test that asserts double() returns 2."
+      },
+      "title": "New behavior has no regression test",
+      "trigger_scenario": "Invert the return value to 3; the suite still passes because no test calls double().",
+      "verifier": {
+        "evidence": "invariant",
+        "notes": "Quote matches; line is new; no test references; no tool duplicate; intent silent.",
+        "outcome": "confirmed",
+        "strength": 0.85
+      }
+    }
+  ],
+  "partial": false,
+  "run": {
+    "check_pack_version": "1.0.0",
+    "finished_at": "2026-01-01T00:00:01Z",
+    "mode": "full",
+    "run_id": "2026-01-01T00-00-00Z-abcdef0",
+    "skill_version": "0.1.0",
+    "started_at": "2026-01-01T00:00:00Z"
+  },
+  "schema_version": "1.0",
+  "summary": {
+    "by_severity": {
+      "blocker": 0,
+      "major": 0,
+      "minor": 1,
+      "nit": 0
+    },
+    "displayed": 1,
+    "suppressed": 0,
+    "verified": 1
+  },
+  "suppressed": [],
+  "target": {
+    "base_sha": "1111111111111111111111111111111111111111",
+    "diff_hash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "head_sha": "2222222222222222222222222222222222222222",
+    "kind": "branch",
+    "mr": null,
+    "pr": null,
+    "url": null
+  },
+  "tests": {
+    "failed": 0,
+    "note": "test execution disabled",
+    "passed": 0,
+    "ran": false,
+    "skipped": 0
+  },
+  "tools": [],
+  "verdict": "needs-changes"
+}

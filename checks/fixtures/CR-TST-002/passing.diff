@@ -1,0 +1,5 @@
+--- a/tests/parse_test.rs
++++ b/tests/parse_test.rs
+@@ -12,5 +12,6 @@ fn parses_port() {
++    assert_eq!(parse_port("0"), Err(PortError::OutOfRange));
+ }

@@ -1,0 +1,17 @@
+{
+  "check_id": "CR-API-001",
+  "severity": "major",
+  "dimension": "api_compatibility",
+  "location": {
+    "file": "src/lib.rs",
+    "line_start": 210,
+    "line_end": 210,
+    "side": "RIGHT"
+  },
+  "code_quote": "pub fn close_tab(&mut self, id: TabId, force: bool) -> Result<(), BrowserError> {",
+  "trigger_scenario": "An out-of-tree consumer calling close_tab(id) fails to compile; Cargo.toml stays at 0.1.0 and CHANGELOG.md has no entry.",
+  "verifier_outcome": "confirmed",
+  "verifier_strength": 0.85,
+  "min_confidence": 0.7,
+  "allowed_additional": []
+}

@@ -1,0 +1,25 @@
+# Third-party notices
+
+## Runtime dependencies
+
+- **PyYAML** — MIT License. Used to parse `.code-review.yaml`, the check catalog, language packs, allowlists, and convention frontmatter.
+- **jsonschema** (optional) — MIT License. The bundle does not require it; `scripts/validate.py` includes a small Draft 2020-12 subset validator so `--check` works in a bare environment. When installed, callers may use it for additional validation.
+
+## Development dependencies
+
+- Python standard library (`unittest`, `json`, `subprocess`, `pathlib`).
+- Git, used as an external read-only tool.
+- `gh`, optional, for GitHub PR metadata and posting.
+
+## Prior art
+
+- The plan cites `https://github.com/awesome-skills/code-review-skill` as prior art for language-pack breadth. No text, checklist item, code, or fixture is copied from that project.
+- `references/signal-policy.md`, the severity rubric, and the check catalog are original to this repository.
+
+## Fixtures
+
+All fixtures are synthetic or derived-and-reduced. Each directory carries `PROVENANCE.md`. Derived fixtures name the license under which the snippet is used; no proprietary code, ticket text, or credential survives into `checks/fixtures/`.
+
+## External references
+
+Check `references[]` URLs point to language documentation, OWASP, Semgrep, Google engineering practices, and Martin Fowler's site. They are references, not bundled content; their own licenses govern.

@@ -1,0 +1,17 @@
+{
+  "check_id": "CR-CON-004",
+  "severity": "major",
+  "dimension": "concurrency",
+  "location": {
+    "file": "src/cache.rs",
+    "line_start": 30,
+    "line_end": 30,
+    "side": "RIGHT"
+  },
+  "code_quote": "let guard = self.entries.lock().unwrap();",
+  "trigger_scenario": "The guard is held across self.fetch().await, so every other cache writer waits for the network fetch.",
+  "verifier_outcome": "confirmed",
+  "verifier_strength": 0.85,
+  "min_confidence": 0.7,
+  "allowed_additional": []
+}

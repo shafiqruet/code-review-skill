@@ -1,0 +1,69 @@
+# Changelog
+
+Skill and check-pack versions are tracked separately. Semver applies to each.
+
+## 0.1.0 — 2026-11-20
+
+Reference implementation (v0.1).
+
+- Initial `SKILL.md` pipeline: gather, eligibility, triage, review, verify, score/report, with explain and audit modes.
+- Schemas for config, checks, findings, reports, conventions, allowlists, language packs, and audit reports.
+- Deterministic scripts: diff parsing, symbol anchors, conventions discovery, toolchain detection, tool normalization, fusion scoring, fingerprints, dedupe, report/SARIF rendering, GitHub posting, and audit hotspot ranking.
+- 25 checks (`CR-COR`, `CR-BND`, `CR-CON`, `CR-RES`, `CR-ERR`, `CR-PRF`, `CR-API`, `CR-TST`, `CR-CMP`, `CR-MNT`) with failing/passing fixtures and golden findings.
+- Rust language pack (`checks/languages/rust.yaml`, pack 1.0.0) with selector fixtures.
+- Four v0.1 reviewers (`correctness`, `error_concurrency`, `test_adequacy`, `convention`) plus the verifier; `api_compat`, `docs`, and `history` prompts ship for v1.0 adoption.
+- JSON, Markdown, and SARIF output; byte-stable golden report; exit codes 0–3.
+- Injection fences, secret redaction, blocker posting checkpoint, and a read-only default execution policy.
+- `--check` harness covering schemas, checks, fixtures, language packs, and prompts.
+
+Check pack 1.0.0: 25 checks. No calibration has been run; every threshold remains a hypothesis until §12 evaluation.
+
+## Unreleased
+
+- `SKILL.md` rewritten as a tighter agent contract: North Star principles, an explicit
+  evidence/scenario/impact finding template, verdict meanings, confidence bands, and a
+  "when not to use" section. Frontmatter now declares the tool allowlist.
+- Reviewer/verifier prompts (`scripts/prompts.py`) rebuilt: intent and diff are now fenced
+  as separate untrusted blocks, detector candidates and tool evidence are passed in, and
+  the reviewer is walked through a draft-then-disprove-then-rank procedure with
+  calibration bands. Adds `build_verifier_prompt` for adversarial re-checks.
+- Fixed a real false-negative in `CR-ERR-001` (`_det_err_001`): the catalog declares
+  rust/python/typescript/go but the detector only matched Rust's `let _ =`. It now also
+  detects Python's `_ = expr` and bare `except ...: pass`, Go's `_ = expr`,
+  and TypeScript's `void f()` / empty `.catch(() => {})`. Patch suggestion
+  is now gated to the Rust-shaped case so non-Rust hits don't get a no-op suggested fix.
+- Added `tests/test_detectors.py`: runs the real detector over synthetic git diffs per
+  language to prove a declared-language check actually fires (closing the gap that
+  `--check` validates fixture metadata but never exercises detectors against non-primary
+  language hunks).
+- **Detector language coverage.** Six checks claimed languages their detectors could
+  not read, so a non-Rust diff reported clean without ever being searched:
+  `CR-ERR-001`, `CR-API-001`, `CR-TST-001`, `CR-MNT-001`, `CR-BND-001`, and `CR-CON-003`.
+  Each is now ported. Per-language syntax moved into tables at the top of
+  `scripts/detect.py` (`PUBLIC_FN`, `ANY_FN`, `BRANCH_COND`, `BLOCKING_CALLS`,
+  `ASYNC_MARKER`, `OFF_BY_ONE`, `BOUND_GUARDS`) instead of Rust regexes inlined in
+  detectors, and `CR-BND-001` now respects the language's own semantics: Rust ranges and
+  Go slices panic past the end, while Python/TypeScript clamp a slice, so the defect
+  there is the index form, not the slice form.
+- `CR-MNT-001` also stopped reporting false positives: it compared the new branch
+  condition as a substring against every earlier line, so `if b:` looked "already handled"
+  by the signature `def f(a, b):`. It now compares conditions between branch statements.
+- Test-path detection is one function (`common.is_test_path`). Four files carried near
+  copies, none of which matched Python's `test_*.py` prefix, so pytest suites were
+  invisible: `CR-TST-001` called them production code and `CR-TST-003` never fired.
+- Fingerprints now anchor on the enclosing declaration in Python, Go, and TypeScript too;
+  they previously fell back to `file-root`, so an unrelated inserted import changed a
+  finding's identity and reopened a dismissed one.
+- Suggested-fix patches are language-gated and never no-ops: a fixer that cannot express
+  the change for the language at hand returns nothing rather than emitting Rust syntax.
+- Added `tests/test_language_coverage.py`: 24 per-language bindings and 5 anti-bindings
+  under `checks/fixtures/<id>/<lang>/{base,head}` are built into real repos and run
+  through the actual detector. A check may keep a declared language only while it has a
+  binding or a `UNPORTED` ledger entry, so claiming a language without porting it now
+  fails CI. `CONTRIBUTING.md` and `AGENTS.md` rule 9 document the workflow.
+- `CONTRIBUTING.md` corrected: step 5 previously promised a fixture regression that
+  proves a failing fixture yields a finding. No such test existed; `--check` does not run
+  detectors. The coverage suite above is what that promise now rests on.
+
+- v1.0: TypeScript/Python/Go packs, GitLab MR targets, PR bot, pre-commit mode, 60+ checks, signed pack.
+- v2.0: history reviewer, verified auto-fix, learned thresholds.

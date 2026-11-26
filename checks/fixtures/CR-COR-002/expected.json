@@ -1,0 +1,17 @@
+{
+  "check_id": "CR-COR-002",
+  "severity": "major",
+  "dimension": "correctness",
+  "location": {
+    "file": "src/state.rs",
+    "line_start": 14,
+    "line_end": 14,
+    "side": "LEFT"
+  },
+  "code_quote": "pub fn strip_tracking(url: &str) -> String {",
+  "trigger_scenario": "Deleting strip_tracking leaves src/desktop/content.rs:412 calling it, so the desktop build no longer compiles.",
+  "verifier_outcome": "confirmed",
+  "verifier_strength": 0.85,
+  "min_confidence": 0.7,
+  "allowed_additional": []
+}

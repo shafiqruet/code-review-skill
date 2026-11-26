@@ -1,0 +1,22 @@
+--- a/src/url.rs
++++ b/src/url.rs
+@@ -88,6 +88,21 @@ pub fn normalize(input: &str) -> String {
+     trimmed.to_string()
+ }
++
++pub fn strip_referrer(input: &str) -> String {
++    match input.split_once("?ref=") {
++        Some((head, _)) => head.to_string(),
++        None => input.to_string(),
++    }
++}
++
++#[cfg(test)]
++mod referrer_tests {
++    use super::strip_referrer;
++
++    #[test]
++    fn strips_the_ref_parameter_and_keeps_the_path() {
++        assert_eq!(strip_referrer("https://example.com/a?ref=hn"), "https://example.com/a");
++    }
++}

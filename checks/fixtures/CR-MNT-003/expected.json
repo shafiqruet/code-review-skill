@@ -1,0 +1,17 @@
+{
+  "check_id": "CR-MNT-003",
+  "severity": "minor",
+  "dimension": "maintainability",
+  "location": {
+    "file": "src/clock.rs",
+    "line_start": 1,
+    "line_end": 1,
+    "side": "RIGHT"
+  },
+  "code_quote": "pub trait TimeSource {",
+  "trigger_scenario": "TimeSource has exactly one implementation and one caller, adding an abstraction with no second use case.",
+  "verifier_outcome": "confirmed",
+  "verifier_strength": 0.85,
+  "min_confidence": 0.7,
+  "allowed_additional": []
+}

@@ -1,0 +1,17 @@
+{
+  "check_id": "CR-RES-002",
+  "severity": "major",
+  "dimension": "resource_management",
+  "location": {
+    "file": "src/ingest.rs",
+    "line_start": 40,
+    "line_end": 40,
+    "side": "RIGHT"
+  },
+  "code_quote": "self.pending.push(item);",
+  "trigger_scenario": "A producer sends events faster than drain_once consumes them; pending grows without bound until the process is killed.",
+  "verifier_outcome": "confirmed",
+  "verifier_strength": 0.85,
+  "min_confidence": 0.7,
+  "allowed_additional": []
+}

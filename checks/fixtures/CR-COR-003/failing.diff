@@ -1,0 +1,7 @@
+--- a/src/server.rs
++++ b/src/server.rs
+@@ -8,5 +8,2 @@ pub fn bind(port: u16) -> Result<(), Error> {
+-    if port == 0 {
+-        return Err(Error::InvalidPort);
+-    }
+     bind_port(port)

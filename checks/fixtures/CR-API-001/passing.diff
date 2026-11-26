@@ -1,0 +1,12 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -210,7 +210,11 @@ impl BrowserState {
+     pub fn close_tab(&mut self, id: TabId) {
+-        self.close_tab_inner(id, false);
++        self.close_tab_force(id, false).unwrap_or(());
++    }
++
++    pub fn close_tab_force(&mut self, id: TabId, force: bool) -> Result<(), BrowserError> {
++        self.close_tab_inner(id, force)
+     }
+ }

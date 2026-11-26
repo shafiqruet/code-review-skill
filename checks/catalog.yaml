@@ -1,0 +1,785 @@
+pack_version: 1.0.0
+checks:
+- id: CR-COR-001
+  version: 1.0.0
+  name: Unchecked Option dereference on a new path
+  dimension: correctness
+  default_severity: major
+  languages:
+  - rust
+  description: A path added by the diff unwraps an Option or Result whose failure variant is reachable
+    from caller-supplied input or a lookup that can miss.
+  trigger_conditions:
+  - The diff adds unwrap or expect on a value produced by a lookup, parse, or caller input.
+  - No if-let, match, ok_or, or is_some check guards the same binding earlier in the function.
+  evidence_required:
+  - code_quote
+  - trigger_input
+  - caller_path
+  false_positive_guards:
+  - A preceding check, constructor invariant, or NonZero wrapper makes the None arm unreachable.
+  - The value is a literal constructed in the same basic block.
+  remediation_template: Return BrowserError::TabNotFound with ok_or and propagate, or return early on
+    None.
+  references:
+  - https://doc.rust-lang.org/std/option/enum.Option.html
+  test_fixtures:
+  - checks/fixtures/CR-COR-001/failing.diff
+  - checks/fixtures/CR-COR-001/passing.diff
+  - checks/fixtures/CR-COR-001/expected.json
+  tags:
+  - panic
+  - reachability
+  - rust
+- id: CR-COR-002
+  version: 1.0.0
+  name: Dangling reference to a removed symbol
+  dimension: correctness
+  default_severity: major
+  languages: &id001
+  - any
+  description: The diff deletes or renames a symbol, field, route, or flag while code outside the diff
+    still references it, leaving a caller on a broken path.
+  trigger_conditions:
+  - A declaration is removed or renamed by the diff.
+  - A repository search finds a reference outside the diff that was not updated.
+  evidence_required:
+  - code_quote
+  - diff_hunk
+  - caller_path
+  false_positive_guards:
+  - The reference is behind a cfg or feature flag that excludes the build.
+  - The caller is itself removed by the same diff.
+  remediation_template: Update every remaining reference, or restore the symbol as a deprecated delegating
+    wrapper.
+  references:
+  - https://doc.rust-lang.org/book/ch07-03-paths-for-referring-to-an-item-in-the-module-tree.html
+  test_fixtures:
+  - checks/fixtures/CR-COR-002/failing.diff
+  - checks/fixtures/CR-COR-002/passing.diff
+  - checks/fixtures/CR-COR-002/expected.json
+  tags:
+  - dangling
+  - rename
+  - refactor
+- id: CR-COR-003
+  version: 1.0.0
+  name: Lost validation after a removed guard
+  dimension: correctness
+  default_severity: major
+  languages: *id001
+  description: The diff deletes or weakens a guard the remaining code depends on, so invalid input reaches
+    a path that assumed the invariant.
+  trigger_conditions:
+  - The diff removes or relaxes an if, assert, match arm, or validation call.
+  - The following code uses the value without revalidating it.
+  evidence_required:
+  - code_quote
+  - trigger_input
+  - caller_path
+  false_positive_guards:
+  - A type change makes the invalid state unrepresentable.
+  - The caller validates the value before this function.
+  remediation_template: Restore the guard, or encode the invariant in a type that cannot hold the invalid
+    value.
+  references:
+  - https://owasp.org/www-project-proactive-controls/
+  test_fixtures:
+  - checks/fixtures/CR-COR-003/failing.diff
+  - checks/fixtures/CR-COR-003/passing.diff
+  - checks/fixtures/CR-COR-003/expected.json
+  tags:
+  - validation
+  - guard
+  - regression
+- id: CR-BND-001
+  version: 1.0.0
+  name: Off-by-one slice or loop boundary
+  dimension: correctness
+  default_severity: major
+  languages:
+  - rust
+  - go
+  - typescript
+  - python
+  description: The diff changes a range, index, or loop bound so one element is included or excluded beyond
+    the intended boundary.
+  trigger_conditions:
+  - The diff adds or edits an arithmetic expression used as a slice end, loop bound, or length comparison.
+  - A caller-visible count, length, or inclusive bound is in scope.
+  evidence_required:
+  - code_quote
+  - trigger_input
+  - caller_path
+  false_positive_guards:
+  - The operator and the documented contract agree that the bound is exclusive or clamped.
+  - A preceding clamp or assert holds for every caller in the repository.
+  remediation_template: Clamp the bound with count.min(self.tabs.len()) or restore the exclusive bound.
+  references:
+  - https://doc.rust-lang.org/std/primitive.slice.html
+  test_fixtures:
+  - checks/fixtures/CR-BND-001/failing.diff
+  - checks/fixtures/CR-BND-001/passing.diff
+  - checks/fixtures/CR-BND-001/expected.json
+  tags:
+  - boundary
+  - panic
+  - rust
+- id: CR-BND-002
+  version: 1.0.0
+  name: Unchecked arithmetic overflow on new code
+  dimension: correctness
+  default_severity: minor
+  languages:
+  - rust
+  - go
+  description: The diff adds arithmetic on a caller-influenced value in a build where overflow can wrap
+    or panic instead of returning an error.
+  trigger_conditions:
+  - The diff adds +, -, or * on a value parsed from input or read from persistent state.
+  - Overflow checks are disabled or the release profile wraps.
+  evidence_required:
+  - code_quote
+  - trigger_input
+  - caller_path
+  false_positive_guards:
+  - The value is bounded by a preceding parse with an explicit maximum.
+  - The arithmetic is on a type whose range makes overflow impossible for every caller.
+  remediation_template: Use checked_add or checked_mul and return an error when the operation fails.
+  references:
+  - https://doc.rust-lang.org/reference/expressions/operator-expr.html#overflow
+  test_fixtures:
+  - checks/fixtures/CR-BND-002/failing.diff
+  - checks/fixtures/CR-BND-002/passing.diff
+  - checks/fixtures/CR-BND-002/expected.json
+  tags:
+  - overflow
+  - arithmetic
+  - rust
+- id: CR-CON-001
+  version: 1.0.0
+  name: Lost update across two lock acquisitions
+  dimension: concurrency
+  default_severity: major
+  languages:
+  - rust
+  - go
+  - python
+  - typescript
+  description: The diff reads shared state under one acquisition and writes it under a second, so a concurrent
+    writer between the two is overwritten.
+  trigger_conditions:
+  - Two acquisitions of the same lock or atomic on one logical update.
+  - The value is read, transformed, and stored without holding a guard across the whole operation.
+  - The enclosing type is reachable from more than one thread or callback.
+  evidence_required:
+  - code_quote
+  - trigger_input
+  - caller_path
+  false_positive_guards:
+  - A documented single-threaded owner serializes every caller.
+  - The second acquisition revalidates the read value before writing.
+  remediation_template: Hold one guard for the whole update and increment under it.
+  references:
+  - https://doc.rust-lang.org/std/sync/struct.Mutex.html
+  test_fixtures:
+  - checks/fixtures/CR-CON-001/failing.diff
+  - checks/fixtures/CR-CON-001/passing.diff
+  - checks/fixtures/CR-CON-001/expected.json
+  tags:
+  - race
+  - lost-update
+  - rust
+- id: CR-CON-002
+  version: 1.0.0
+  name: Shared mutable state without synchronization
+  dimension: concurrency
+  default_severity: major
+  languages:
+  - rust
+  - go
+  description: The diff mutates state reachable from more than one thread without the synchronization
+    the rest of the file uses.
+  trigger_conditions:
+  - The diff adds a mutation of a field, global, or collection.
+  - The same value is read or written from a spawned thread, callback, or async task.
+  - No lock, atomic, channel, or ownership transfer protects the access.
+  evidence_required:
+  - code_quote
+  - caller_path
+  - diff_hunk
+  false_positive_guards:
+  - The value is confined to one thread by ownership or a documented invariant.
+  - Every caller runs on the same event loop and the type is not Send.
+  remediation_template: Move the mutation under the existing lock, or transfer ownership to a single task.
+  references:
+  - https://doc.rust-lang.org/book/ch16-00-concurrency.html
+  test_fixtures:
+  - checks/fixtures/CR-CON-002/failing.diff
+  - checks/fixtures/CR-CON-002/passing.diff
+  - checks/fixtures/CR-CON-002/expected.json
+  tags:
+  - race
+  - mutation
+  - sync
+- id: CR-CON-003
+  version: 1.0.0
+  name: Blocking call inside an async task
+  dimension: concurrency
+  default_severity: major
+  languages:
+  - rust
+  - typescript
+  - python
+  description: The diff performs a blocking filesystem, network, or sleep call inside an async task, stalling
+    the executor thread.
+  trigger_conditions:
+  - The enclosing function is async or spawned on an async runtime.
+  - The added call blocks the thread, for example std::fs, std::thread::sleep, time.sleep, or a synchronous
+    HTTP client.
+  evidence_required:
+  - code_quote
+  - caller_path
+  - diff_hunk
+  false_positive_guards:
+  - The call is documented as bounded and microsecond-scale.
+  - The runtime is single-purpose and the task owns the whole thread.
+  remediation_template: Use the async equivalent, or move the blocking call to a dedicated blocking pool.
+  references:
+  - https://docs.rs/tokio/latest/tokio/task/fn.spawn_blocking.html
+  test_fixtures:
+  - checks/fixtures/CR-CON-003/failing.diff
+  - checks/fixtures/CR-CON-003/passing.diff
+  - checks/fixtures/CR-CON-003/expected.json
+  tags:
+  - async
+  - blocking
+  - executor
+- id: CR-CON-004
+  version: 1.0.0
+  name: Lock held across an await point
+  dimension: concurrency
+  default_severity: major
+  languages:
+  - rust
+  - typescript
+  description: The diff keeps a lock guard alive across an await, so a suspended task can block every
+    other task that needs the same lock.
+  trigger_conditions:
+  - A lock guard is acquired before an await expression.
+  - The guard is still in scope after the await.
+  evidence_required:
+  - code_quote
+  - caller_path
+  - diff_hunk
+  false_positive_guards:
+  - The guard is explicitly dropped before the await.
+  - The lock is an async-aware lock intended to be held across await.
+  remediation_template: Drop the guard before awaiting, or use the async-aware lock for this critical
+    section.
+  references:
+  - https://rust-lang.github.io/async-book/
+  test_fixtures:
+  - checks/fixtures/CR-CON-004/failing.diff
+  - checks/fixtures/CR-CON-004/passing.diff
+  - checks/fixtures/CR-CON-004/expected.json
+  tags:
+  - async
+  - lock
+  - deadlock
+- id: CR-RES-001
+  version: 1.0.0
+  name: Spawned child process never reaped
+  dimension: resource_management
+  default_severity: minor
+  languages:
+  - rust
+  - go
+  - python
+  description: The diff replaces a blocking spawn-and-wait with a spawn whose Child is discarded, leaking
+    a process table entry per call until the parent exits.
+  trigger_conditions:
+  - The diff calls spawn without storing, waiting on, or reaping the returned Child.
+  - The call site is reachable more than once per process lifetime.
+  evidence_required:
+  - code_quote
+  - caller_path
+  - diff_hunk
+  false_positive_guards:
+  - A SIGCHLD handler, supervisor thread, or explicit reaper drains exited children.
+  - The handle is stored in a field that is waited on shutdown, quoted in evidence.
+  remediation_template: Retain the Child and wait() on a blocking pool, or use status() when added latency
+    is acceptable.
+  references:
+  - https://doc.rust-lang.org/std/process/struct.Child.html
+  test_fixtures:
+  - checks/fixtures/CR-RES-001/failing.diff
+  - checks/fixtures/CR-RES-001/passing.diff
+  - checks/fixtures/CR-RES-001/expected.json
+  tags:
+  - process
+  - leak
+  - rust
+- id: CR-RES-002
+  version: 1.0.0
+  name: Unbounded queue or buffer growth on a new path
+  dimension: resource_management
+  default_severity: major
+  languages: *id001
+  description: The diff appends to a queue, buffer, or collection on a path with no bound, so a producer
+    that outruns its consumer consumes memory without limit.
+  trigger_conditions:
+  - The diff adds an unbounded push, send, append, or channel construction.
+  - The producer can run faster than the consumer or is driven by external input.
+  evidence_required:
+  - code_quote
+  - caller_path
+  - diff_hunk
+  false_positive_guards:
+  - A bounded channel, ring buffer, or capacity check is applied before the push.
+  - The collection is cleared or drained on the same path before it can grow.
+  remediation_template: Use a bounded channel or drop/backpressure policy and record the chosen limit.
+  references:
+  - https://doc.rust-lang.org/std/sync/mpsc/
+  test_fixtures:
+  - checks/fixtures/CR-RES-002/failing.diff
+  - checks/fixtures/CR-RES-002/passing.diff
+  - checks/fixtures/CR-RES-002/expected.json
+  tags:
+  - memory
+  - queue
+  - backpressure
+- id: CR-ERR-001
+  version: 1.0.0
+  name: Error dropped with let underscore or default value
+  dimension: error_handling
+  default_severity: major
+  languages:
+  - rust
+  - python
+  - typescript
+  - go
+  description: The diff discards the error of a call whose failure changes user-visible state, so the
+    caller reports success after a failed operation.
+  trigger_conditions:
+  - The diff adds a fallible call whose Result, exception, or error return is discarded.
+  - The enclosing function continues to a state change that depends on the call having succeeded.
+  evidence_required:
+  - code_quote
+  - trigger_input
+  - caller_path
+  false_positive_guards:
+  - The discarded call is documented best-effort and a log line records the failure.
+  - The following operation is idempotent and independent of the discarded result.
+  remediation_template: Propagate with ?, or log the error and return before the state change.
+  references:
+  - https://doc.rust-lang.org/book/ch09-02-recoverable-errors-with-result.html
+  test_fixtures:
+  - checks/fixtures/CR-ERR-001/failing.diff
+  - checks/fixtures/CR-ERR-001/passing.diff
+  - checks/fixtures/CR-ERR-001/expected.json
+  tags:
+  - error-handling
+  - data-loss
+  - rust
+- id: CR-ERR-002
+  version: 1.0.0
+  name: Panic reachable from a request path
+  dimension: error_handling
+  default_severity: major
+  languages: *id001
+  description: The diff adds an unwrap, expect, panic, or unchecked index on a value that can fail on
+    a path reachable from user input.
+  trigger_conditions:
+  - The added expression panics on a failure variant.
+  - A request, CLI, or callback path reaches it without a prior guard.
+  evidence_required:
+  - code_quote
+  - trigger_input
+  - caller_path
+  false_positive_guards:
+  - The failure variant is unreachable by construction and the invariant is quoted in evidence.
+  - The panic is caught at a boundary that returns a defined error response.
+  remediation_template: Return an error to the caller and map it to the protocol's failure response.
+  references:
+  - https://doc.rust-lang.org/std/result/
+  test_fixtures:
+  - checks/fixtures/CR-ERR-002/failing.diff
+  - checks/fixtures/CR-ERR-002/passing.diff
+  - checks/fixtures/CR-ERR-002/expected.json
+  tags:
+  - panic
+  - request-path
+  - availability
+- id: CR-ERR-003
+  version: 1.0.0
+  name: Partial write without rollback
+  dimension: error_handling
+  default_severity: major
+  languages: *id001
+  description: The diff performs several writes where a later failure leaves the earlier writes committed,
+    so state is half-updated.
+  trigger_conditions:
+  - Two or more writes mutate related state in sequence.
+  - A failure after the first write returns or propagates without undo.
+  evidence_required:
+  - code_quote
+  - caller_path
+  - diff_hunk
+  false_positive_guards:
+  - The writes are idempotent and the retry path repairs the partial state.
+  - A transaction or atomic rename covers all writes.
+  remediation_template: Wrap the writes in a transaction, or write to a temporary file and rename atomically.
+  references:
+  - https://www.postgresql.org/docs/current/tutorial-transactions.html
+  test_fixtures:
+  - checks/fixtures/CR-ERR-003/failing.diff
+  - checks/fixtures/CR-ERR-003/passing.diff
+  - checks/fixtures/CR-ERR-003/expected.json
+  tags:
+  - atomicity
+  - partial-write
+  - data-loss
+- id: CR-PRF-001
+  version: 1.0.0
+  name: Per-iteration query inside a loop
+  dimension: performance
+  default_severity: major
+  languages:
+  - python
+  - typescript
+  - go
+  - rust
+  description: The diff adds a database, filesystem, or network call inside a loop over a collection,
+    so cost grows linearly with collection size on a request path.
+  trigger_conditions:
+  - The diff adds a call inside a loop body that issues a query, RPC, or stat.
+  - The loop iterates a queryset, list, or cursor whose size is caller- or data-dependent.
+  evidence_required:
+  - code_quote
+  - caller_path
+  - diff_hunk
+  false_positive_guards:
+  - The collection is prefetched, annotated, or joined before the loop, quoted in evidence.
+  - The loop is bounded by a constant of 5 or fewer elements.
+  remediation_template: Annotate with Count or prefetch_related before the loop, then read the attribute
+    inside it.
+  references:
+  - https://docs.djangoproject.com/en/stable/ref/models/querysets/#prefetch-related
+  test_fixtures:
+  - checks/fixtures/CR-PRF-001/failing.diff
+  - checks/fixtures/CR-PRF-001/passing.diff
+  - checks/fixtures/CR-PRF-001/expected.json
+  tags:
+  - n+1
+  - database
+  - python
+- id: CR-PRF-002
+  version: 1.0.0
+  name: Allocation sized by untrusted input
+  dimension: performance
+  default_severity: major
+  languages: *id001
+  description: The diff allocates a buffer or collection using a length read from untrusted input, so
+    a small request can force a large allocation.
+  trigger_conditions:
+  - The diff passes a parsed length, header, or count to with_capacity, reserve, vec![], or a buffer constructor.
+  - The value is not clamped against a configured maximum.
+  evidence_required:
+  - code_quote
+  - trigger_input
+  - diff_hunk
+  false_positive_guards:
+  - The length is clamped or checked against a fixed maximum before the allocation.
+  - The protocol guarantees the length is small and the bound is quoted.
+  remediation_template: Clamp the allocation to a configured maximum and reject input above it before
+    allocating.
+  references:
+  - https://owasp.org/www-community/attacks/Denial_of_Service
+  test_fixtures:
+  - checks/fixtures/CR-PRF-002/failing.diff
+  - checks/fixtures/CR-PRF-002/passing.diff
+  - checks/fixtures/CR-PRF-002/expected.json
+  tags:
+  - allocation
+  - dos
+  - memory
+- id: CR-API-001
+  version: 1.0.0
+  name: Breaking public signature without version or migration note
+  dimension: api_compatibility
+  default_severity: major
+  languages:
+  - rust
+  - typescript
+  - python
+  - go
+  description: The diff changes the signature, serialized shape, route, or flag of an exported symbol
+    while the manifest version and changelog record no breaking change.
+  trigger_conditions:
+  - An exported symbol, public field, route, or CLI flag changes so existing callers or clients cannot
+    compile or parse.
+  - The manifest bump is absent or patch-level, and no deprecation path or migration note exists.
+  evidence_required:
+  - code_quote
+  - diff_hunk
+  - tool_output
+  false_positive_guards:
+  - The symbol is not exported outside the crate, package, or binary.
+  - A major bump, changelog entry, or deprecation shim accompanies the change, quoted in evidence.
+  - The project is pre-1.0 and documents that breaking changes land in minors.
+  remediation_template: Keep the old signature as a delegating wrapper, or bump the major version and
+    add a migration note to the changelog.
+  references:
+  - https://semver.org/
+  test_fixtures:
+  - checks/fixtures/CR-API-001/failing.diff
+  - checks/fixtures/CR-API-001/passing.diff
+  - checks/fixtures/CR-API-001/expected.json
+  tags:
+  - api
+  - semver
+  - rust
+- id: CR-API-002
+  version: 1.0.0
+  name: Removed or renamed serialized field
+  dimension: api_compatibility
+  default_severity: major
+  languages: *id001
+  description: The diff removes or renames a field in a serialized payload without a compatibility alias,
+    so existing readers silently lose the value.
+  trigger_conditions:
+  - The diff removes or renames a field with a serialization attribute or in a schema.
+  - No serde alias, default, or schema version keeps the old wire name readable.
+  evidence_required:
+  - code_quote
+  - diff_hunk
+  - tool_output
+  false_positive_guards:
+  - The format is versioned and the new version is negotiated before writing.
+  - The field was never written by a released version.
+  remediation_template: Keep the old wire name with an alias and deprecate it, or bump the schema version
+    and document the migration.
+  references:
+  - https://serde.rs/field-attrs.html
+  test_fixtures:
+  - checks/fixtures/CR-API-002/failing.diff
+  - checks/fixtures/CR-API-002/passing.diff
+  - checks/fixtures/CR-API-002/expected.json
+  tags:
+  - serialization
+  - schema
+  - compatibility
+- id: CR-TST-001
+  version: 1.0.0
+  name: New logic without a regression test
+  dimension: test_adequacy
+  default_severity: minor
+  languages:
+  - rust
+  - typescript
+  - python
+  - go
+  description: The diff adds a branch, computation, or state transition with no added or modified test
+    that fails when the new behavior is mutated.
+  trigger_conditions:
+  - The diff adds a conditional, computation, or state change in non-test source.
+  - No test in the repository references the changed symbol or exercises the new branch.
+  evidence_required:
+  - diff_hunk
+  - caller_path
+  false_positive_guards:
+  - An existing test exercises the branch and fails under the mutation named in evidence.
+  - The change is a rename or move with identical behavior, shown by the diff.
+  remediation_template: Add a test that fails when the new branch condition is inverted, and name it for
+    the behavior.
+  references:
+  - https://martinfowler.com/bliki/TestCoverage.html
+  test_fixtures:
+  - checks/fixtures/CR-TST-001/failing.diff
+  - checks/fixtures/CR-TST-001/passing.diff
+  - checks/fixtures/CR-TST-001/expected.json
+  tags:
+  - tests
+  - regression
+  - rust
+- id: CR-TST-002
+  version: 1.0.0
+  name: Test that cannot fail
+  dimension: test_adequacy
+  default_severity: minor
+  languages: *id001
+  description: The added or modified test asserts nothing, asserts a tautology, or mocks the unit under
+    test, so no regression can turn it red.
+  trigger_conditions:
+  - The test body has no assertion or only asserts that a call occurred.
+  - The assertion is a tautology such as is_ok() || is_err().
+  evidence_required:
+  - code_quote
+  - diff_hunk
+  false_positive_guards:
+  - The test asserts through a snapshot that covers the behavior, quoted in evidence.
+  - The test is a compile-time check whose failure mode is a build error.
+  remediation_template: Assert the observable behavior that changes when the implementation regresses.
+  references:
+  - https://martinfowler.com/bliki/TestCoverage.html
+  test_fixtures:
+  - checks/fixtures/CR-TST-002/failing.diff
+  - checks/fixtures/CR-TST-002/passing.diff
+  - checks/fixtures/CR-TST-002/expected.json
+  tags:
+  - tests
+  - assertions
+  - quality
+- id: CR-TST-003
+  version: 1.0.0
+  name: Test deleted or weakened without replacement
+  dimension: test_adequacy
+  default_severity: minor
+  languages: *id001
+  description: The diff deletes a test or weakens its assertion while the behavior it guarded remains,
+    removing the regression signal.
+  trigger_conditions:
+  - A test file or test function is deleted or its assertion is removed.
+  - The behavior under test still exists in non-test source.
+  evidence_required:
+  - code_quote
+  - diff_hunk
+  - caller_path
+  false_positive_guards:
+  - The behavior was deleted by the same change.
+  - A replacement test asserts the same failure condition, quoted in evidence.
+  remediation_template: Restore the assertion or add an equivalent test that fails when the guarded behavior
+    regresses.
+  references:
+  - https://martinfowler.com/bliki/TestCoverage.html
+  test_fixtures:
+  - checks/fixtures/CR-TST-003/failing.diff
+  - checks/fixtures/CR-TST-003/passing.diff
+  - checks/fixtures/CR-TST-003/expected.json
+  tags:
+  - tests
+  - deletion
+  - regression
+- id: CR-CMP-001
+  version: 1.0.0
+  name: Convention rule violation with quotable source
+  dimension: convention
+  default_severity: minor
+  languages: *id001
+  description: The diff violates a rule stated in a discovered conventions file or enforced lint config,
+    and the rule text can be quoted with its file.
+  trigger_conditions:
+  - A changed line violates a sentence or config key gathered in conventions.json.
+  - The rule's path frontmatter, when present, matches the changed file.
+  evidence_required:
+  - code_quote
+  - convention_rule
+  - diff_hunk
+  false_positive_guards:
+  - The file sits under a path excluded by the rule's own paths frontmatter.
+  - The rule is descriptive rather than normative, or is marked deprecated in its source file.
+  - A configuration exception exists for this path, quoted in evidence.
+  remediation_template: Apply the rule exactly as written in the cited file, or add a commented allowlist
+    entry with a reason.
+  references:
+  - https://github.com/google/eng-practices/blob/master/review/reviewer/standard.md
+  test_fixtures:
+  - checks/fixtures/CR-CMP-001/failing.diff
+  - checks/fixtures/CR-CMP-001/passing.diff
+  - checks/fixtures/CR-CMP-001/expected.json
+  tags:
+  - conventions
+  - unwrap
+  - rust
+- id: CR-MNT-001
+  version: 1.0.0
+  name: Unreachable code added by the diff
+  dimension: maintainability
+  default_severity: minor
+  languages:
+  - rust
+  - typescript
+  - python
+  - go
+  description: The diff adds a branch, statement, or arm no input can reach because an earlier return,
+    throw, or exhaustive match already covers the condition.
+  trigger_conditions:
+  - The diff adds a conditional after an unconditional return, continue, or break for the same condition.
+  - The added arm is shadowed by an earlier match arm or an impossible pattern.
+  evidence_required:
+  - code_quote
+  - diff_hunk
+  false_positive_guards:
+  - An earlier condition differs by a field, negation, or side effect the evidence overlooks.
+  - The code sits behind a feature flag the compiler cannot see.
+  remediation_template: Delete the unreachable block, or move the new branch above the early return that
+    shadows it.
+  references:
+  - https://doc.rust-lang.org/rustc/lints/listing/warn-by-default.html
+  test_fixtures:
+  - checks/fixtures/CR-MNT-001/failing.diff
+  - checks/fixtures/CR-MNT-001/passing.diff
+  - checks/fixtures/CR-MNT-001/expected.json
+  tags:
+  - dead-code
+  - rust
+- id: CR-MNT-002
+  version: 1.0.0
+  name: New helper duplicates an existing utility
+  dimension: maintainability
+  default_severity: minor
+  languages: *id001
+  description: The diff adds a helper whose behavior already exists in the repository under another name,
+    creating a second source of truth.
+  trigger_conditions:
+  - The diff adds a function or method with the same inputs and output as an existing utility.
+  - The existing utility is reachable from the new call site.
+  evidence_required:
+  - code_quote
+  - caller_path
+  - diff_hunk
+  false_positive_guards:
+  - The existing utility has different semantics, quoted in evidence.
+  - The new helper is a deliberate replacement with a migration plan.
+  remediation_template: Call the existing utility, or move the shared behavior into one place and delete
+    the duplicate.
+  references:
+  - https://refactoring.guru/smells/duplicate-code
+  test_fixtures:
+  - checks/fixtures/CR-MNT-002/failing.diff
+  - checks/fixtures/CR-MNT-002/passing.diff
+  - checks/fixtures/CR-MNT-002/expected.json
+  tags:
+  - duplication
+  - maintainability
+- id: CR-MNT-003
+  version: 1.0.0
+  name: 'Speculative generality: abstraction or config with a single caller'
+  dimension: maintainability
+  default_severity: minor
+  languages: *id001
+  description: The diff introduces an abstraction, trait, or configuration knob with exactly one caller,
+    adding indirection without a second use case.
+  trigger_conditions:
+  - The diff adds an interface, generic parameter, or config key.
+  - A repository search finds exactly one caller or zero non-default values.
+  evidence_required:
+  - code_quote
+  - caller_path
+  - diff_hunk
+  false_positive_guards:
+  - A second caller exists outside the diff, quoted in evidence.
+  - The abstraction is public API that external consumers use.
+  remediation_template: Inline the abstraction until a second caller exists, or document the concrete
+    second use case.
+  references:
+  - https://martinfowler.com/bliki/Yagni.html
+  test_fixtures:
+  - checks/fixtures/CR-MNT-003/failing.diff
+  - checks/fixtures/CR-MNT-003/passing.diff
+  - checks/fixtures/CR-MNT-003/expected.json
+  tags:
+  - speculative
+  - abstraction
+  - yagni

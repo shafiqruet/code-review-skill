@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.org/code-review-skill/schemas/conventions-1.0.json",
+  "title": "Conventions",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "sources", "rules"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "kind", "scope", "imported_from"],
+        "properties": {
+          "path": {"type": "string", "minLength": 1},
+          "kind": {"type": "string", "enum": ["agent", "contributing", "rules_dir", "codeowners", "lint_config", "pr_template"]},
+          "scope": {"type": "string", "description": "Repo-relative directory the file governs; the empty string is the repository root."},
+          "imported_from": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "file", "line", "text", "scope", "kind"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^RULE-[0-9]{3}$"},
+          "file": {"type": "string", "minLength": 1},
+          "line": {"type": "integer", "minimum": 1},
+          "text": {"type": "string", "minLength": 10, "maxLength": 500},
+          "scope": {"type": "string"},
+          "kind": {"type": "string", "enum": ["agent", "contributing", "rules_dir", "codeowners", "lint_config", "pr_template"]}
+        }
+      }
+    }
+  }
+}

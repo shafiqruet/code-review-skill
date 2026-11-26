@@ -1,0 +1,17 @@
+{
+  "check_id": "CR-PRF-001",
+  "severity": "major",
+  "dimension": "performance",
+  "location": {
+    "file": "bookmarks/views.py",
+    "line_start": 23,
+    "line_end": 23,
+    "side": "RIGHT"
+  },
+  "code_quote": "rows.append({\"title\": tab.title, \"bookmarks\": tab.bookmarks.count()})",
+  "trigger_scenario": "A workspace with 200 tabs issues 201 queries per request instead of 2.",
+  "verifier_outcome": "confirmed",
+  "verifier_strength": 0.85,
+  "min_confidence": 0.85,
+  "allowed_additional": []
+}

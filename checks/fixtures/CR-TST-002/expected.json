@@ -1,0 +1,17 @@
+{
+  "check_id": "CR-TST-002",
+  "severity": "minor",
+  "dimension": "test_adequacy",
+  "location": {
+    "file": "tests/parse_test.rs",
+    "line_start": 13,
+    "line_end": 13,
+    "side": "RIGHT"
+  },
+  "code_quote": "assert!(result.is_ok() || result.is_err());",
+  "trigger_scenario": "The tautology is true for every possible Result, so no parser regression can make this test fail.",
+  "verifier_outcome": "confirmed",
+  "verifier_strength": 0.85,
+  "min_confidence": 0.7,
+  "allowed_additional": []
+}

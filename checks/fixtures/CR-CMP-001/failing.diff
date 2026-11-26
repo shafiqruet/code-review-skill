@@ -1,0 +1,8 @@
+--- a/src/gates.rs
++++ b/src/gates.rs
+@@ -66,7 +66,7 @@ impl Gate {
+     pub fn evaluate(&self, sample: Sample) -> Decision {
+-        self.limits.check(sample).map_err(GateError::from)
++        self.limits.check(sample).unwrap()
+     }
+ }

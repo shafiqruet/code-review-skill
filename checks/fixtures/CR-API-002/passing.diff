@@ -1,0 +1,8 @@
+--- a/src/model.rs
++++ b/src/model.rs
+@@ -8,5 +8,7 @@ pub struct Tab {
++    #[serde(rename = "last_active", alias = "last_active_at")]
++    pub last_active_at: u64,
++    #[serde(default)]
++    pub updated_at: u64,
+ }

@@ -1,0 +1,17 @@
+{
+  "check_id": "CR-CON-002",
+  "severity": "major",
+  "dimension": "concurrency",
+  "location": {
+    "file": "src/events.rs",
+    "line_start": 12,
+    "line_end": 12,
+    "side": "RIGHT"
+  },
+  "code_quote": "first.on_event(move || counter.set(counter.get() + 1));",
+  "trigger_scenario": "Two callbacks captured the same Rc<Cell<u32>>; the increment is not atomic and the count loses updates.",
+  "verifier_outcome": "confirmed",
+  "verifier_strength": 0.85,
+  "min_confidence": 0.7,
+  "allowed_additional": []
+}

@@ -1,0 +1,6 @@
+--- a/src/events.rs
++++ b/src/events.rs
+@@ -12,6 +12,8 @@ fn install(counter: Arc<AtomicU32>, first: Handler, second: Handler) {
++    first.on_event({ let counter = counter.clone(); move || { counter.fetch_add(1, Ordering::Relaxed); } });
++    second.on_event({ let counter = counter.clone(); move || { counter.fetch_add(1, Ordering::Relaxed); } });
+ }

@@ -1,0 +1,6 @@
+--- a/src/persist.rs
++++ b/src/persist.rs
+@@ -16,6 +16,8 @@ fn save(&self) -> Result<(), Error> {
++    fs::write(&self.index, self.encode_index())?;
++    fs::write(&self.session, self.encode_session())?;
+     Ok(())

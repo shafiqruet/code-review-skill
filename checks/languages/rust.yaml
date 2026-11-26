@@ -1,0 +1,52 @@
+language: rust
+version: 1.0.0
+provenance:
+  kind: original
+  source: null
+  license: null
+detection:
+- Cargo.toml
+- '**/*.rs'
+check_bindings:
+- check_id: CR-COR-001
+  selector: rust.unwrap_on_lookup
+  guard: A preceding let-else, match, ok_or, or type-level invariant proves the None arm unreachable.
+- check_id: CR-BND-001
+  selector: rust.slice_bound
+  guard: The slice end is clamped with .min(len) or the contract explicitly includes the extra element.
+- check_id: CR-CON-001
+  selector: rust.lock_read_then_write
+  guard: A single guard is held across the whole read-modify-write operation.
+- check_id: CR-CON-004
+  selector: rust.lock_across_await
+  guard: The guard is dropped before the await or an async-aware lock is used deliberately.
+- check_id: CR-RES-001
+  selector: rust.spawn_without_wait
+  guard: The Child is stored or status()/wait() is called; a supervisor reaps it.
+- check_id: CR-ERR-001
+  selector: rust.let_underscore_result
+  guard: The discarded Result is documented best-effort and a log line records failure.
+- check_id: CR-ERR-002
+  selector: rust.unwrap_in_request
+  guard: The request path cannot reach this line without a prior validation that makes the failure impossible.
+- check_id: CR-API-001
+  selector: rust.public_signature_change
+  guard: A major bump, deprecation shim, or migration note accompanies the signature change.
+- check_id: CR-CMP-001
+  selector: rust.unwrap_in_library
+  guard: The path is a test, a binary entry point, or has a commented allowlist entry naming the reason.
+- check_id: CR-TST-001
+  selector: rust.new_public_fn_without_test
+  guard: An existing test names the new symbol and fails under the mutation described in evidence.
+- check_id: CR-MNT-001
+  selector: rust.unreachable_after_return
+  guard: The earlier condition differs by a field or a compiler-invisible feature flag.
+- check_id: CR-MNT-002
+  selector: rust.duplicate_helper
+  guard: The existing helper has different semantics, quoted in evidence.
+idiom_notes:
+- unwrap() in tests is usually acceptable; the check targets library and request paths.
+- An explicit expect() with a proven invariant is not automatically a defect.
+- clippy::unwrap_used is tool output and must not be re-reported as a finding.
+- A clone() in a spawned task is often justified; require a named cost before reporting it.
+- Result<(), E> returned from a public API is a contract; check changelog and semver together.

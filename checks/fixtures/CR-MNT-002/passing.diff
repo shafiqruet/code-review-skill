@@ -1,0 +1,6 @@
+--- a/src/url.rs
++++ b/src/url.rs
+@@ -100,5 +100,7 @@ pub fn strip_tracking(input: &str) -> String {
++pub fn normalize_query(input: &str) -> String {
++    strip_tracking(input)
++}

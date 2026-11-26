@@ -1,0 +1,6 @@
+--- a/src/wire.rs
++++ b/src/wire.rs
+@@ -28,5 +28,7 @@ fn decode(header: Header) -> Result<Vec<u8>, Error> {
++    let mut buffer = Vec::with_capacity(header.length as usize);
++    buffer.extend_from_slice(&header.payload);
+     Ok(buffer)

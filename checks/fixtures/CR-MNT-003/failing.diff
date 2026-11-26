@@ -1,0 +1,7 @@
+--- /dev/null
++++ b/src/clock.rs
+@@ -0,0 +1,4 @@
++pub trait TimeSource {
++    fn now(&self) -> u64;
++}
++impl TimeSource for SystemClock {

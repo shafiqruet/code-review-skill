@@ -1,0 +1,8 @@
+--- a/src/tabs.rs
++++ b/src/tabs.rs
+@@ -44,7 +44,7 @@ impl TabStrip {
+     pub fn visible(&self, count: usize) -> &[Tab] {
+-        &self.tabs[..count]
++        &self.tabs[..count + 1]
+     }
+ }

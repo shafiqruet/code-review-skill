@@ -1,0 +1,10 @@
+--- a/src/downloads.rs
++++ b/src/downloads.rs
+@@ -71,8 +71,9 @@ impl DownloadQueue {
+     pub fn record_completion(&self) {
+-        let mut stats = self.stats.lock().unwrap();
+-        stats.completed += 1;
++        let completed = self.stats.lock().unwrap().completed;
++        self.stats.lock().unwrap().completed = completed + 1;
+     }
+ }

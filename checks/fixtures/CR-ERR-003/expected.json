@@ -1,0 +1,17 @@
+{
+  "check_id": "CR-ERR-003",
+  "severity": "major",
+  "dimension": "error_handling",
+  "location": {
+    "file": "src/persist.rs",
+    "line_start": 16,
+    "line_end": 16,
+    "side": "RIGHT"
+  },
+  "code_quote": "fs::write(&self.index, self.encode_index())?;",
+  "trigger_scenario": "The index write succeeds and the session write fails, leaving an index that points at a session file that was never replaced.",
+  "verifier_outcome": "confirmed",
+  "verifier_strength": 0.85,
+  "min_confidence": 0.7,
+  "allowed_additional": []
+}

@@ -1,0 +1,6 @@
+--- a/src/routes.rs
++++ b/src/routes.rs
+@@ -52,5 +52,6 @@ fn show(req: Request) -> Response {
++    let user = self.users.get(req.id).unwrap();
+     render(user)
+ }

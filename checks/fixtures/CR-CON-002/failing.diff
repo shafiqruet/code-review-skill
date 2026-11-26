@@ -1,0 +1,6 @@
+--- a/src/events.rs
++++ b/src/events.rs
+@@ -12,6 +12,8 @@ fn install(counter: Rc<Cell<u32>>, first: Handler, second: Handler) {
++    first.on_event(move || counter.set(counter.get() + 1));
++    second.on_event(move || counter.set(counter.get() + 1));
+ }

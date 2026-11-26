@@ -1,0 +1,8 @@
+--- a/src/counter.rs
++++ b/src/counter.rs
+@@ -4,5 +4,7 @@ impl Counter {
+     pub fn advance(&mut self, parsed: u32) -> u32 {
++        let next = parsed.checked_add(1).unwrap_or(u32::MAX);
++        self.value = next;
+         self.value
+     }

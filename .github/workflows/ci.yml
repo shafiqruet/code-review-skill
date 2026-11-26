@@ -1,0 +1,42 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    name: check (${{ matrix.os }}, py${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install --upgrade pip
+      - run: python -m pip install PyYAML
+      - name: Schema, checks, fixtures, prompts
+        run: python scripts/pipeline.py --check
+      - name: Unit suite
+        run: python -m unittest discover -s tests -v
+      - name: Byte-stable golden report
+        run: |
+          python - <<'PY'
+          import sys
+          sys.path.insert(0, "tests")
+          from support import ROOT, make_report
+          from render_report import render_markdown
+          report, manifest, triage = make_report()
+          rendered = render_markdown(report, manifest, triage)
+          golden = (ROOT / "examples" / "report.md").read_text(encoding="utf-8")
+          assert rendered == golden, "examples/report.md is stale"
+          print("golden report is byte-identical")
+          PY
+      - name: Compile scripts
+        run: python -m compileall -q scripts cli
