@@ -14,7 +14,12 @@ from triage import triage
 
 class FinishTests(unittest.TestCase):
     def _run(
-        self, directory: str, severity: str = "blocker", candidates: bool = True, tool_output: bool = True
+        self,
+        directory: str,
+        severity: str = "blocker",
+        candidates: bool = True,
+        tool_output: bool = True,
+        secret: str | None = None,
     ) -> tuple[int, Path, dict]:
         repo = Path(directory)
         shas = make_branch_repo(
@@ -94,6 +99,8 @@ class FinishTests(unittest.TestCase):
             "blocking": False,
             "displayed": True,
         }
+        if secret:
+            candidate["explanation"] = f'{candidate["explanation"]} api_key = "{secret}"'
         candidates_file = Path(directory) / "candidates.json"
         candidates_file.write_text(json.dumps([candidate]), encoding="utf-8")
         code = _finish(
@@ -146,6 +153,32 @@ class FinishTests(unittest.TestCase):
             self.assertIn("deterministic", detected[0]["detected_by"])
             # With no external tool the detector must still clear the floor.
             self.assertGreaterEqual(detected[0]["confidence"], 0.65)
+
+    def test_partial_finish_names_the_missing_reviewer_coverage(self):
+        # A detector-only run has no reviewer responses. The report must say
+        # that is why coverage is incomplete, and must not claim a chunk was
+        # reviewed when nothing came back.
+        with tempfile.TemporaryDirectory() as directory:
+            _code, run_dir, report = self._run(directory, candidates=False, tool_output=False)
+            self.assertTrue(report["partial"])
+            rendered = (run_dir / "report.md").read_text(encoding="utf-8")
+            self.assertIn("no reviewer candidates were supplied", rendered)
+            self.assertNotIn("budget cap", rendered)
+            self.assertIn("Reviewed 0 of ", rendered)
+            triage_value = json.loads((run_dir / "triage.json").read_text(encoding="utf-8"))
+            self.assertEqual(0, triage_value["coverage"]["calls_returned"])
+            self.assertEqual(0, triage_value["coverage"]["chunks_reviewed"])
+
+    def test_secret_is_redacted_and_counted_end_to_end(self):
+        key = "AKIA" + "ABCDEFGHIJKLMNOP"
+        with tempfile.TemporaryDirectory() as directory:
+            _code, run_dir, report = self._run(directory, severity="minor", secret=key)
+            rendered = (run_dir / "report.md").read_text(encoding="utf-8")
+            manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+            self.assertNotIn(key, rendered, "secret leaked into the Markdown report")
+            self.assertNotIn(key, json.dumps(report), "secret leaked into report.json")
+            self.assertGreaterEqual(manifest.get("secrets_redacted", 0), 1)
+            self.assertIn(f"{manifest['secrets_redacted']} secrets redacted.", rendered)
 
     def test_cli_finish_missing_run_returns_two(self):
         with tempfile.TemporaryDirectory() as directory:
