@@ -44,8 +44,12 @@ def make_branch_repo(tmp: Path, base_source: str, head_source: str, agents: str 
     return {"base": base, "head": head}
 
 
-def make_report() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
-    """Build a deterministic report from a confirmed test-adequacy finding."""
+def make_report(secret: str | None = None) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """Build a deterministic report from a confirmed test-adequacy finding.
+
+    `secret` plants a credential in the finding so a test can assert that the
+    render redacts it and counts the redaction.
+    """
     from config import default_config
     from render_report import build_report
     from score import apply_cap, candidate_to_finding, verdict_for
@@ -136,6 +140,9 @@ def make_report() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
         "blocking": False,
         "displayed": True,
     }
+    if secret:
+        candidate["explanation"] = f"{candidate['explanation']} Leaked value: {secret}"
+
     from common import fingerprint
 
     candidate["fingerprint"] = fingerprint(

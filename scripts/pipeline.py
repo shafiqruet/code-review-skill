@@ -498,8 +498,10 @@ def _finish(
             )
 
     partial = bool(partial_override if partial_override is not None else triage_value.get("partial_budget", False))
-    if not partial and triage_value.get("chunks") and triage_value.get("reviewers"):
-        expected = len(triage_value.get("reviewers", [])) * len(triage_value.get("chunks", []))
+    chunks = triage_value.get("chunks") or []
+    reviewers = triage_value.get("reviewers") or []
+    if chunks and reviewers:
+        expected = len(reviewers) * len(chunks)
         if candidates_path:
             candidate_source = Path(candidates_path)
             response_files = (
@@ -514,26 +516,36 @@ def _finish(
                 if candidate_dir.exists()
                 else 0
             )
-        if response_files == 0:
-            partial = True
-            errors.append(
-                {
-                    "phase": "review",
-                    "code": "reviewer_error",
-                    "message": "no reviewer candidates were supplied; report cannot claim complete coverage",
-                    "retryable": False,
-                }
-            )
-        elif (candidates_path is None or Path(candidates_path).is_dir()) and response_files < expected:
-            partial = True
-            errors.append(
-                {
-                    "phase": "review",
-                    "code": "reviewer_error",
-                    "message": f"only {response_files} of {expected} reviewer call(s) returned coverage",
-                    "retryable": False,
-                }
-            )
+        # Measured coverage, not an inference: one reviewer call covers one
+        # chunk, so the render can state exactly how much of the run came back
+        # instead of subtracting a chunk from the total.
+        triage_value["coverage"] = {
+            "calls_expected": expected,
+            "calls_returned": response_files,
+            "chunks_reviewed": min(len(chunks), response_files // len(reviewers)),
+        }
+        write_json(run_dir / "triage.json", triage_value)
+        if not partial:
+            if response_files == 0:
+                partial = True
+                errors.append(
+                    {
+                        "phase": "review",
+                        "code": "reviewer_error",
+                        "message": "no reviewer candidates were supplied; report cannot claim complete coverage",
+                        "retryable": False,
+                    }
+                )
+            elif (candidates_path is None or Path(candidates_path).is_dir()) and response_files < expected:
+                partial = True
+                errors.append(
+                    {
+                        "phase": "review",
+                        "code": "reviewer_error",
+                        "message": f"only {response_files} of {expected} reviewer call(s) returned coverage",
+                        "retryable": False,
+                    }
+                )
     needs_context_critical = any(
         item.get("reason") == "needs_context" and item.get("check_id") for item in scored["suppressed"]
     ) and triage_value.get("risk_tier") == "critical"
@@ -565,6 +577,10 @@ def _finish(
         formats=config["output"]["formats"],
         catalog=catalog,
     )
+    # `secrets_redacted` is a claim the render makes, so it lands in the run
+    # directory next to the report instead of only in memory.
+    persisted_manifest = {key: value for key, value in manifest.items() if key != "_run_dir"}
+    write_json(run_dir / "manifest.json", persisted_manifest)
     write_json(run_dir / "score-parts.json", {
         finding["finding_id"]: finding.get("_score_parts", {}) for finding in scored["findings"]
     })

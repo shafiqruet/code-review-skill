@@ -44,11 +44,15 @@ PUBLIC_FINDING_FIELDS = {
 }
 
 
-def public_finding(finding: dict[str, Any]) -> dict[str, Any]:
+def _public_finding(finding: dict[str, Any]) -> tuple[dict[str, Any], int]:
     public = {key: value for key, value in finding.items() if key in PUBLIC_FINDING_FIELDS}
     # Secrets must not leave the process through the report, a Markdown render,
     # a SARIF result, or a posted review.
-    public, _redactions = redact_structure(public)
+    return redact_structure(public)
+
+
+def public_finding(finding: dict[str, Any]) -> dict[str, Any]:
+    public, _redactions = _public_finding(finding)
     return public
 
 
@@ -68,9 +72,33 @@ def build_report(
     degraded_files: list[str] | None = None,
     dimensions: list[str] | None = None,
 ) -> dict[str, Any]:
-    findings = [public_finding(item) for item in scored.get("findings", [])]
-    suppressed, _ = redact_structure(scored.get("suppressed", []))
-    errors, _ = redact_structure(errors or [])
+    # Every redaction the report performed is counted: the rendered security
+    # line states this number, and a claim the report cannot back is a defect.
+    redactions = 0
+    findings = []
+    for item in scored.get("findings", []):
+        public, count = _public_finding(item)
+        redactions += count
+        findings.append(public)
+    suppressed, count = redact_structure(scored.get("suppressed", []))
+    redactions += count
+    errors, count = redact_structure(errors or [])
+    redactions += count
+    tests_value, count = redact_structure(
+        tool_result.get(
+            "tests",
+            {
+                "ran": False,
+                "passed": 0,
+                "failed": 0,
+                "skipped": 0,
+                "note": "test execution disabled",
+            },
+        )
+    )
+    redactions += count
+    tools_value, count = redact_structure(tool_result.get("tools", []))
+    redactions += count
     displayed = [item for item in findings if item.get("displayed")]
     by_severity = {
         "blocker": sum(1 for item in displayed if item["severity"] == "blocker"),
@@ -113,19 +141,8 @@ def build_report(
         },
         "eligibility": eligibility,
         "verdict": verdict,
-        "tests": redact_structure(
-            tool_result.get(
-                "tests",
-                {
-                    "ran": False,
-                    "passed": 0,
-                    "failed": 0,
-                    "skipped": 0,
-                    "note": "test execution disabled",
-                },
-            )
-        )[0],
-        "tools": redact_structure(tool_result.get("tools", []))[0],
+        "tests": tests_value,
+        "tools": tools_value,
         "partial": partial,
         "summary": {
             "verified": len(findings),
@@ -141,7 +158,11 @@ def build_report(
         "errors": errors or [],
     }
     # Redact every string that leaves the phase.
-    report, _redacted = redact_structure(report)
+    report, count = redact_structure(report)
+    redactions += count
+    # The report schema has no field for it, so the count rides on the manifest,
+    # where `injection_attempts` already lives, and the render reads it from there.
+    manifest["secrets_redacted"] = redactions
     return report
 
 
@@ -177,7 +198,7 @@ def render_markdown(report: dict[str, Any], manifest: dict[str, Any], triage: di
         for reason in sorted({item["reason"] for item in skipped})
     ) or "none"
     chunks_total = len(triage.get("chunks", [])) or 1
-    chunks_reviewed = chunks_total if not report["partial"] else max(0, chunks_total - 1)
+    chunks_reviewed = _reviewed_chunks(report, triage, chunks_total)
     tools_unavailable = [item["name"] for item in report.get("tools", []) if item.get("status") == "unavailable"]
     checks_run = ", ".join(triage.get("reviewers", [])) or "none"
     needs_context = [item for item in report.get("suppressed", []) if item.get("reason") == "needs_context"]
@@ -298,7 +319,7 @@ def render_markdown(report: dict[str, Any], manifest: dict[str, Any], triage: di
             lines.append(f"- `{item.get('check_id')}` — {item.get('notes', 'one specific question')}")
     lines.append(
         f"**Security:** {manifest.get('injection_attempts', 0)} injection attempts ignored; "
-        f"{0} secrets redacted."
+        f"{manifest.get('secrets_redacted', 0)} secrets redacted."
     )
     lines.append(
         "**Tools:** "
@@ -308,10 +329,31 @@ def render_markdown(report: dict[str, Any], manifest: dict[str, Any], triage: di
     return "\n".join(lines)
 
 
+def _reviewed_chunks(report: dict[str, Any], triage: dict[str, Any], chunks_total: int) -> int:
+    """Chunks a reviewer actually returned, never a guess.
+
+    Finish measures this as `calls_returned / reviewers` and stores it on the
+    triage record; only a run that predates that record falls back to the old
+    heuristic.
+    """
+    coverage = triage.get("coverage") or {}
+    if "chunks_reviewed" in coverage:
+        return min(chunks_total, max(0, int(coverage["chunks_reviewed"])))
+    if not report["partial"]:
+        return chunks_total
+    return max(0, chunks_total - 1)
+
+
 def verdict_reason(report: dict[str, Any]) -> str:
     if report["eligibility"]["verdict"] != "eligible":
         return f"not reviewed: {report['eligibility']['verdict']}"
     if report["partial"]:
+        # Name the cause the run actually recorded. A budget cap is only one
+        # way to end early, and a missing reviewer call is not one; the message
+        # carries the cause in its first clause.
+        for error in report.get("errors", []):
+            if error.get("code") == "reviewer_error":
+                return f"coverage is incomplete; {error['message'].split(';')[0].strip()}"
         return "coverage is incomplete; a budget cap stopped the run"
     displayed = [item for item in report["findings"] if item.get("displayed")]
     blockers = [item for item in displayed if item["severity"] == "blocker" or item.get("blocking")]
