@@ -2,6 +2,18 @@
 
 Skill and check-pack versions are tracked separately. Semver applies to each.
 
+## Unreleased
+
+- The verdict reason now names the cause the run recorded (missing reviewer
+  coverage) instead of blaming a budget cap for every partial run.
+- The chunk line reports measured reviewer coverage from finish rather than
+  inferring it; `triage.json` records calls expected, returned, and chunks
+  reviewed, and `manifest.json` records the redaction count.
+- The security line prints the redactions the render actually performed.
+- The detector corpus (25 checks, failing and passing fixtures) is now part of
+  the unit suite, so a detector that stops firing fails CI; committed scratch
+  gitlinks are untracked and `.scratch/` is ignored, with hygiene tests for both.
+
 ## 0.1.0 — 2026-11-20
 
 Reference implementation (v0.1).
