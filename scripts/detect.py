@@ -57,7 +57,12 @@ REQUEST_PATH = re.compile(
 )
 HANDLER_PATH = re.compile(r"(^|/)(routes?|handlers?|controllers?|endpoints?|api)(/|\.)", re.IGNORECASE)
 
-PY_RELATION_CALL = re.compile(r"\.(count|filter|exclude|exists|get|first|last|aggregate)\s*\(")
+PY_RELATION_CALL = re.compile(r"\.(count|filter|exclude|exists|first|last|aggregate)\s*\(")
+# `.get(` is deliberately absent above: `dict.get()`, `os.environ.get()`, and
+# config lookups are everywhere inside loops and issue no query. Treating every
+# `.get(` as N+1 was the loudest source of false positives. A Django manager
+# call is a real query and is matched here instead.
+PY_MANAGER_GET = re.compile(r"\.objects\.\s*get\s*\(")
 PY_LOOP = re.compile(r"^\s*(for|while)\b")
 PY_PREFETCH = re.compile(r"\b(prefetch_related|select_related|joinedload|selectinload)\b")
 
@@ -171,6 +176,51 @@ ASYNC_EQUIVALENT = {
     "python": _c(r"run_in_executor", r"to_thread", r"asyncio\.create_subprocess", r"aiohttp", r"httpx\.AsyncClient"),
     "typescript": _c(r"\bfs\/promises\b", r"fs\.promises", r"\bawait\b"),
     "go": _c(r"\bgo func"),
+}
+
+# A loop header, per language. Python is handled by `_enclosing_loop` using
+# indentation; the brace languages use `_block_extent` to find the body.
+LOOP_HEADER = {
+    "rust": re.compile(r"^\s*(?:for|while|loop)\b"),
+    "go": re.compile(r"^\s*for\b"),
+    "typescript": re.compile(r"^\s*(?:for|while)\b"),
+}
+
+# A call that issues a database query, RPC, filesystem access, or network
+# request -- the operations CR-PRF-001 counts. Each entry is deliberately
+# narrow: a bare `.find(` is absent from TypeScript because `Array.find` is a
+# pure in-memory lookup, and `.get(` is absent everywhere for the same reason.
+QUERY_CALL = {
+    "go": _c(
+        r"\.Query\s*\(",
+        r"\.QueryRow\s*\(",
+        r"\.QueryContext\s*\(",
+        r"\.Exec\s*\(",
+        r"\bhttp\.(?:Get|Post|Put|Patch|Delete|Do)\s*\(",
+        r"\bos\.(?:ReadFile|WriteFile|Open)\s*\(",
+        r"\bioutil\.ReadFile\s*\(",
+    ),
+    "typescript": _c(
+        r"\.findOne\s*\(",
+        r"\.findMany\s*\(",
+        r"\.findUnique\s*\(",
+        r"\.findFirst\s*\(",
+        r"\.findById\s*\(",
+        r"\.query\s*\(",
+        r"\.execute\s*\(",
+        r"\bfetch\s*\(",
+        r"\baxios\.(?:get|post|put|patch|delete)\s*\(",
+        r"\bfs\.(?:readFile|writeFile|readFileSync|writeFileSync)\s*\(",
+    ),
+    "rust": _c(
+        r"\.fetch_one\s*\(",
+        r"\.fetch_all\s*\(",
+        r"\.fetch_optional\s*\(",
+        r"\.query\s*\(",
+        r"\.execute\s*\(",
+        r"\breqwest::",
+        r"\bstd::fs::",
+    ),
 }
 
 
@@ -1007,19 +1057,59 @@ def _enclosing_loop(lines: dict[int, str], line: int) -> int | None:
     return None
 
 
+def _enclosing_loop_braced(lines: dict[int, str], line: int, language: str) -> int | None:
+    """The loop whose brace-delimited body contains `line` (non-Python).
+
+    A loop header is matched in the whole file, then `_block_extent` locates the
+    closing brace. `_block_extent` returns the header line itself when it cannot
+    find a closing brace, so an unclosed block yields no hit rather than a
+    speculative one.
+    """
+    header = LOOP_HEADER.get(language)
+    if header is None:
+        return None
+    for number in sorted(lines):
+        if number > line:
+            break
+        text = lines[number]
+        if not header.match(text):
+            continue
+        end = _block_extent(lines, number, language)
+        if number <= line <= end:
+            return number
+    return None
+
+
 def _det_prf_001(ctx: DetectContext, record: dict[str, Any]) -> list[Hit]:
     """A query issued once per row of a loop."""
     hits: list[Hit] = []
-    if not record.get("path", "").endswith(".py"):
-        return hits
+    language = _language(record)
     lines = ctx.lines(record, "RIGHT")
-    window = "\n".join(lines[number] for number in sorted(lines))
-    if PY_PREFETCH.search(window):
+    if language == "python":
+        window = "\n".join(lines[number] for number in sorted(lines))
+        if PY_PREFETCH.search(window):
+            return hits
+        for line, text, _hunk in _added(record):
+            if not (PY_RELATION_CALL.search(text) or PY_MANAGER_GET.search(text)):
+                continue
+            if _enclosing_loop(lines, line) is None:
+                continue
+            hits.append(
+                Hit(
+                    line=line,
+                    line_end=line,
+                    quote=_quote_for(record, "RIGHT", line, line),
+                    extra={"call": text.strip()},
+                )
+            )
+        return hits
+    query = QUERY_CALL.get(language)
+    if query is None:
         return hits
     for line, text, _hunk in _added(record):
-        if not PY_RELATION_CALL.search(text):
+        if not query.search(text):
             continue
-        if _enclosing_loop(lines, line) is None:
+        if _enclosing_loop_braced(lines, line, language) is None:
             continue
         hits.append(
             Hit(
@@ -1063,6 +1153,10 @@ def _det_prf_002(ctx: DetectContext, record: dict[str, Any]) -> list[Hit]:
 def _det_api_001(ctx: DetectContext, record: dict[str, Any]) -> list[Hit]:
     """An exported signature changed without a compatibility path."""
     hits: list[Hit] = []
+    # A helper in a test module is not part of the public contract: changing its
+    # signature breaks no external caller.
+    if is_test_path(record.get("path", "")):
+        return hits
     language = _language(record)
     pattern = _public_fn(language)
     if pattern is None:
@@ -1590,10 +1684,10 @@ TEMPLATES: dict[str, dict[str, str]] = {
     },
     "CR-PRF-001": {
         "title": "N+1 query on a new path",
-        "explanation": "The diff issues a query inside a loop, once per row.",
-        "trigger": "A workspace with many tabs turns one request into one query per tab.",
-        "impact": "Request latency and database load grow linearly with the number of rows.",
-        "fix": "Fetch the related rows once with `prefetch_related` and use the prefetched cache.",
+        "explanation": "The diff issues a database, filesystem, or network call inside a loop, once per iteration.",
+        "trigger": "The loop iterates a collection whose size the caller or the data controls, so one request issues one call per element plus the original.",
+        "impact": "Latency and backend load grow linearly with the number of elements.",
+        "fix": "Fetch the related data once before the loop -- with an eager load or join, a batched query, or a single aggregate -- and reuse the result inside it.",
     },
     "CR-PRF-002": {
         "title": "Allocation sized by untrusted input",
