@@ -4,6 +4,18 @@ Skill and check-pack versions are tracked separately. Semver applies to each.
 
 ## Unreleased
 
+- `CR-PRF-001` now detects per-iteration queries in Go, Rust, and TypeScript as
+  well as Python. Brace languages locate a loop header in the full file and bound
+  its body with brace counting before treating a query call as N+1; in-memory
+  lookups such as TypeScript `Array.find` and Python `dict.get` stay out. Each
+  declared language ships a base/head binding plus a clean binding, so the
+  `UNPORTED` ledger in `tests/test_language_coverage.py` is now empty.
+- `CR-PRF-001` no longer treats `dict.get()` / `os.environ.get()` inside a loop as an
+  N+1 query: only relation methods and `Model.objects.get()` fire. `CR-API-001` now
+  skips signature changes in test modules. A live review of this repository dropped
+  from 8 findings to 1 after the fix.
+- Progressive-disclosure notes for Python, Go, and TypeScript ship under
+  `references/languages/`, so reviewers have idiom and toolchain guidance beyond Rust.
 - The verdict reason now names the cause the run recorded (missing reviewer
   coverage) instead of blaming a budget cap for every partial run.
 - The chunk line reports measured reviewer coverage from finish rather than
@@ -13,24 +25,6 @@ Skill and check-pack versions are tracked separately. Semver applies to each.
 - The detector corpus (25 checks, failing and passing fixtures) is now part of
   the unit suite, so a detector that stops firing fails CI; committed scratch
   gitlinks are untracked and `.scratch/` is ignored, with hygiene tests for both.
-
-## 0.1.0 — 2026-11-20
-
-Reference implementation (v0.1).
-
-- Initial `SKILL.md` pipeline: gather, eligibility, triage, review, verify, score/report, with explain and audit modes.
-- Schemas for config, checks, findings, reports, conventions, allowlists, language packs, and audit reports.
-- Deterministic scripts: diff parsing, symbol anchors, conventions discovery, toolchain detection, tool normalization, fusion scoring, fingerprints, dedupe, report/SARIF rendering, GitHub posting, and audit hotspot ranking.
-- 25 checks (`CR-COR`, `CR-BND`, `CR-CON`, `CR-RES`, `CR-ERR`, `CR-PRF`, `CR-API`, `CR-TST`, `CR-CMP`, `CR-MNT`) with failing/passing fixtures and golden findings.
-- Rust language pack (`checks/languages/rust.yaml`, pack 1.0.0) with selector fixtures.
-- Four v0.1 reviewers (`correctness`, `error_concurrency`, `test_adequacy`, `convention`) plus the verifier; `api_compat`, `docs`, and `history` prompts ship for v1.0 adoption.
-- JSON, Markdown, and SARIF output; byte-stable golden report; exit codes 0–3.
-- Injection fences, secret redaction, blocker posting checkpoint, and a read-only default execution policy.
-- `--check` harness covering schemas, checks, fixtures, language packs, and prompts.
-
-Check pack 1.0.0: 25 checks. No calibration has been run; every threshold remains a hypothesis until §12 evaluation.
-
-## Unreleased
 
 - `SKILL.md` rewritten as a tighter agent contract: North Star principles, an explicit
   evidence/scenario/impact finding template, verdict meanings, confidence bands, and a
@@ -79,3 +73,19 @@ Check pack 1.0.0: 25 checks. No calibration has been run; every threshold remain
 
 - v1.0: TypeScript/Python/Go packs, GitLab MR targets, PR bot, pre-commit mode, 60+ checks, signed pack.
 - v2.0: history reviewer, verified auto-fix, learned thresholds.
+
+## 0.1.0 — 2026-11-20
+
+Reference implementation (v0.1).
+
+- Initial `SKILL.md` pipeline: gather, eligibility, triage, review, verify, score/report, with explain and audit modes.
+- Schemas for config, checks, findings, reports, conventions, allowlists, language packs, and audit reports.
+- Deterministic scripts: diff parsing, symbol anchors, conventions discovery, toolchain detection, tool normalization, fusion scoring, fingerprints, dedupe, report/SARIF rendering, GitHub posting, and audit hotspot ranking.
+- 25 checks (`CR-COR`, `CR-BND`, `CR-CON`, `CR-RES`, `CR-ERR`, `CR-PRF`, `CR-API`, `CR-TST`, `CR-CMP`, `CR-MNT`) with failing/passing fixtures and golden findings.
+- Rust language pack (`checks/languages/rust.yaml`, pack 1.0.0) with selector fixtures.
+- Four v0.1 reviewers (`correctness`, `error_concurrency`, `test_adequacy`, `convention`) plus the verifier; `api_compat`, `docs`, and `history` prompts ship for v1.0 adoption.
+- JSON, Markdown, and SARIF output; byte-stable golden report; exit codes 0–3.
+- Injection fences, secret redaction, blocker posting checkpoint, and a read-only default execution policy.
+- `--check` harness covering schemas, checks, fixtures, language packs, and prompts.
+
+Check pack 1.0.0: 25 checks. No calibration has been run; every threshold remains a hypothesis until §12 evaluation.
