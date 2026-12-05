@@ -40,11 +40,11 @@ LANGUAGES = ("rust", "python", "go", "typescript")
 # an entry in UNPORTED below. Checks with no binding at all are listed in
 # UNVERIFIED -- their detectors exist but this suite never runs them, so their
 # claims are not yet evidence. Both sets can only shrink, never silently grow.
-UNPORTED = {
-    ("CR-PRF-001", "go"),
-    ("CR-PRF-001", "rust"),
-    ("CR-PRF-001", "typescript"),
-}
+#
+# UNPORTED is currently empty: every check that has a binding now binds every
+# language it declares. `CR-PRF-001` was the last debt here (go, rust, and
+# typescript gained base/head fixtures alongside the python one).
+UNPORTED: set[tuple[str, str]] = set()
 
 UNVERIFIED = {
     "CR-API-002",
