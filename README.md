@@ -155,7 +155,7 @@ The thresholds in the specification are hypotheses until §12 evaluation runs. N
 
 ## Limitations
 
-- v0.1 ships the Rust pack only; TypeScript, Python, and Go packs arrive at v1.0.
+- v0.1 ships the Rust language pack. The deterministic detectors already cover Python, Go, TypeScript, and Rust for the checks that ship per-language bindings; `tests/test_language_coverage.py` executes every declared language and rejects a binding that does not fire (or a clean binding that does). Progressive-disclosure notes for all four languages ship under `references/languages/`; additional packs land at v1.0.
 - Reviewers are model calls. The deterministic scripts gather, validate, score, and render; they do not replace the model's intent reasoning.
 - GitLab MRs, the PR bot, SARIF export, and historical review memory are v1.0/v2.0 features.
 - Audit mode is sampled by hotspot score. Absence of a finding is not evidence of absence.
