@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from common import ReviewError, glob_match, read_json, run, write_json
 
@@ -99,6 +100,44 @@ def build_payload(report: dict[str, Any], changed_lines: dict[str, set[int]] | N
     }
 
 
+def gitlab_payload(report: dict[str, Any], changed_lines: dict[str, set[int]] | None = None) -> dict[str, Any]:
+    """Build GitLab MR discussions: one summary plus one per displayed finding (§9.4)."""
+    changed_lines = changed_lines or {}
+    target = report["target"]
+    base_sha = target.get("base_sha", "")
+    head_sha = target.get("head_sha", "")
+    discussions = []
+    for finding in report["findings"]:
+        if not finding.get("displayed"):
+            continue
+        location = finding["location"]
+        line = location["line_start"]
+        in_diff = line in changed_lines.get(location["file"], set())
+        body = comment_body(finding, report["run"]["skill_version"])
+        position: dict[str, Any] | None = None
+        if in_diff:
+            position = {
+                "position_type": "text",
+                "base_sha": base_sha,
+                "head_sha": head_sha,
+                "start_sha": base_sha,
+                "new_path": location["file"],
+                "old_path": location["file"],
+            }
+            if location.get("side") == "LEFT":
+                position["old_line"] = location.get("line_end", line)
+            else:
+                position["new_line"] = location.get("line_end", line)
+        else:
+            body = f"`{location['file']}:{line}`\n\n" + body
+        discussions.append({"body": body, "position": position})
+    return {
+        "mr": target.get("mr"),
+        "summary": review_body(report),
+        "discussions": discussions,
+    }
+
+
 def _repo_slug(repo: Path) -> str:
     proc = run(["gh", "repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"], cwd=repo)
     if proc.returncode != 0:
@@ -108,6 +147,61 @@ def _repo_slug(repo: Path) -> str:
 
 def _ledger_path(run_dir: str | Path) -> Path:
     return Path(run_dir) / "posted.json"
+
+
+def _post_gitlab(report: dict[str, Any], repo: Path, run_dir: Path, payload: dict[str, Any]) -> dict[str, Any]:
+    """Post MR discussions via glab api; ledger dedupe mirrors the GitHub path."""
+    from collect import gitlab_project_from_remote, remote_url
+
+    parsed = gitlab_project_from_remote(remote_url(repo) or "")
+    if not parsed:
+        return {"posted": False, "reason": "origin is not a GitLab remote", "payload": payload}
+    project, host = parsed
+    mr = report["target"].get("mr")
+    if not mr:
+        return {"posted": False, "reason": "not an MR target", "payload": payload}
+    api_base = f"projects/{quote(project, safe='')}/merge_requests/{mr}/discussions"
+    env = {"GITLAB_HOST": host} if host else None
+    ledger = read_json(_ledger_path(run_dir)) if _ledger_path(run_dir).exists() else {}
+    already = set(ledger.keys())
+    discussions = [
+        item for item in payload["discussions"] if not any(marker in item["body"] for marker in already)
+    ]
+    if ledger and not discussions:
+        return {"posted": False, "reason": "already posted", "payload": payload}
+    posts = [("summary", {"body": payload["summary"]})] if payload["summary"] else []
+    posts += [("finding", {"body": item["body"], **({"position": item["position"]} if item.get("position") else {})}) for item in discussions]
+    if not posts:
+        return {"posted": False, "reason": "nothing to post", "payload": payload}
+    response_ids = []
+    for _kind, body_payload in posts:
+        proc = run(
+            ["glab", "api", api_base, "--method", "POST", "--input", "-"],
+            cwd=repo,
+            timeout=180,
+            env=env,
+            input_text=json.dumps(body_payload),
+        )
+        if proc.returncode != 0:
+            return {
+                "posted": False,
+                "reason": f"glab api failed: {proc.stderr.strip()}",
+                "payload": payload,
+            }
+        try:
+            response = json.loads(proc.stdout)
+        except json.JSONDecodeError:
+            response = {}
+        response_ids.append(response.get("id"))
+    for finding in report["findings"]:
+        if finding.get("displayed"):
+            ledger[finding["fingerprint"]] = {
+                "comment_id": response_ids[-1] if response_ids else None,
+                "posted_at": report["run"]["finished_at"],
+                "finding_id": finding["finding_id"],
+            }
+    write_json(_ledger_path(run_dir), ledger)
+    return {"posted": True, "payload": payload, "response_id": response_ids[0] if response_ids else None}
 
 
 def post_review(
@@ -131,6 +225,8 @@ def post_review(
         }
     if dry_run:
         return {"posted": False, "reason": "dry-run", "payload": payload}
+    if report["target"].get("kind") == "mr" or is_gitlab_remote(repo):
+        return _post_gitlab(report, repo, run_dir, gitlab_payload(report, changed_lines))
     pr = report["target"].get("pr")
     if not pr:
         return {"posted": False, "reason": "not a PR target", "payload": payload}

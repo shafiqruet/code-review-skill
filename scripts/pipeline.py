@@ -114,6 +114,9 @@ def _target_from_args(args: argparse.Namespace, config: dict[str, Any]) -> dict[
         elif "/pull/" in value:
             target["kind"] = "pr"
             target["pr"] = int(value.rstrip("/").rsplit("/", 1)[-1])
+        elif "/merge_requests/" in value:
+            target["kind"] = "mr"
+            target["mr"] = int(value.rstrip("/").rsplit("/", 1)[-1])
         else:
             target["kind"] = "branch"
             target["base"] = value

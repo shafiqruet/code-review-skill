@@ -7,6 +7,7 @@ import re
 import subprocess
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from common import (
     ReviewError,
@@ -69,6 +70,73 @@ def _sha(repo: Path, ref: str) -> str | None:
     if proc.returncode != 0:
         return None
     return proc.stdout.strip()
+
+
+def remote_url(repo: Path) -> str | None:
+    proc = git(["remote", "get-url", "origin"], repo)
+    if proc.returncode != 0:
+        return None
+    return proc.stdout.strip() or None
+
+
+GITLAB_HOST_RE = re.compile(r"gitlab[.-]")
+
+
+def gitlab_project_from_remote(url: str) -> tuple[str, str] | None:
+    """Return (url-encoded-safe project path, host) for a GitLab remote URL."""
+    url = url.strip()
+    https = re.match(r"^https?://([^/]+)/(.+?)(?:\.git)?/?$", url)
+    ssh = re.match(r"^(?:[^@]+@)?([^:]+):(.+?)(?:\.git)?/?$", url)
+    if https:
+        host, project = https.group(1), https.group(2)
+    elif ssh and ":" in url and not url.startswith("file:"):
+        host, project = ssh.group(1), ssh.group(2)
+    else:
+        return None
+    if not GITLAB_HOST_RE.search(host) and "gitlab" not in host.lower():
+        return None
+    return project, f"https://{host}"
+
+
+def is_gitlab_remote(url: str | None) -> bool:
+    return bool(url) and gitlab_project_from_remote(url) is not None
+
+
+def _mr_meta(repo: Path, number: int, project: str, host: str) -> dict[str, Any]:
+    """Fetch MR metadata via `glab api`; mirror the GitHub meta keys."""
+    api_path = f"projects/{quote(project, safe='')}/merge_requests/{number}"
+    env = {"GITLAB_HOST": host} if host else None
+    try:
+        proc = run(["glab", "api", api_path], cwd=repo, timeout=180, env=env)
+    except FileNotFoundError:
+        raise ReviewError(
+            "mr_metadata_unavailable",
+            "glab is not installed or not on PATH; install glab or fallback: "
+            "git diff --find-renames --unified=0 origin/main...HEAD",
+        ) from None
+    if proc.returncode != 0:
+        raise ReviewError(
+            "mr_metadata_unavailable",
+            f"glab api {api_path} failed: {proc.stderr.strip()}; "
+            "fallback: git diff --find-renames --unified=0 origin/main...HEAD",
+        )
+    try:
+        data = json.loads(proc.stdout)
+    except json.JSONDecodeError as exc:
+        raise ReviewError("mr_metadata_unavailable", f"glab api returned invalid JSON: {exc}") from exc
+    return {
+        "mr": number,
+        "title": data.get("title", ""),
+        "body": data.get("description", "") or "",
+        "state": data.get("state", ""),
+        "author": data.get("author") or {},
+        "source_branch": data.get("source_branch", ""),
+        "baseRefName": data.get("target_branch", ""),
+        "headRefOid": data.get("sha", ""),
+        "diff_refs": data.get("diff_refs") or {},
+        "url": data.get("web_url", ""),
+        "labels": data.get("labels", []),
+    }
 
 
 def _merge_base(repo: Path, base: str, head: str) -> str | None:
@@ -508,7 +576,14 @@ def _history(repo: Path, base_sha: str, files: list[dict[str, Any]]) -> dict[str
 
 def _pr_meta(repo: Path, number: int) -> dict[str, Any]:
     fields = "number,title,body,state,isDraft,baseRefName,headRefOid,author,files,commits,comments,reviews,labels,url"
-    proc = run(["gh", "pr", "view", str(number), "--json", fields], cwd=repo, timeout=180)
+    try:
+        proc = run(["gh", "pr", "view", str(number), "--json", fields], cwd=repo, timeout=180)
+    except FileNotFoundError:
+        raise ReviewError(
+            "pr_metadata_unavailable",
+            "gh is not installed or not on PATH; install gh or fallback: "
+            "git diff --find-renames --unified=0 origin/main...HEAD",
+        ) from None
     if proc.returncode != 0:
         raise ReviewError(
             "pr_metadata_unavailable",
@@ -588,7 +663,41 @@ def _resolve_target(
             "meta": {},
         }
     if kind == "mr":
-        raise ReviewError("mr_metadata_unavailable", "GitLab MR targets arrive in v1.0")
+        number = target.get("mr")
+        if not number:
+            raise ReviewError("mr_metadata_unavailable", "target.mr is required for kind=mr")
+        url = remote_url(repo)
+        parsed = gitlab_project_from_remote(url) if url else None
+        if not parsed:
+            raise ReviewError(
+                "mr_metadata_unavailable",
+                "origin is not a GitLab remote; use --pr for GitHub or --base/--head for a branch",
+            )
+        project, host = parsed
+        meta = _mr_meta(repo, int(number), project, host)
+        head_sha = meta.get("headRefOid") or ""
+        if not head_sha or not _sha(repo, head_sha):
+            # The MR head may not be fetched locally; fetch read-only.
+            git(["fetch", "--no-tags", "origin", head_sha], repo, timeout=180)
+        head_sha = _sha(repo, head_sha)
+        if not head_sha:
+            raise ReviewError(
+                "mr_metadata_unavailable",
+                f"cannot resolve MR head {meta.get('source_branch')}; run: git fetch origin",
+            )
+        diff_refs = meta.get("diff_refs") or {}
+        base_sha = diff_refs.get("base_sha") or ""
+        if not base_sha or not _sha(repo, base_sha):
+            base_sha = _sha(repo, meta.get("baseRefName") or "origin/main") or _empty_tree(repo)
+        return {
+            "kind": "mr",
+            "base_sha": base_sha,
+            "head_sha": head_sha,
+            "base_ref": meta.get("baseRefName") or "origin/main",
+            "head_ref": meta.get("source_branch") or head_sha,
+            "staged": False,
+            "meta": meta,
+        }
     base_ref = target.get("base", "origin/main")
     head_ref = target.get("head", "HEAD")
     if not _sha(repo, base_ref):
