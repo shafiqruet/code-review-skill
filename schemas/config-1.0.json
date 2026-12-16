@@ -137,6 +137,107 @@
         "execute_project_code": {"type": "boolean", "default": false, "description": "Opt-in for running tests and project scripts; subject to §11."}
       }
     },
+    "advanced": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "v1.5 Advanced Analysis Tier (§18). Additive: with enabled \"off\" the run is byte-identical to §4. A layer runs only when its probe succeeds and budget remains (§18.11).",
+      "properties": {
+        "enabled": {"type": "string", "enum": ["off", "auto", "on"], "default": "auto", "description": "Tier gate (§18). \"off\" is a byte-exact undo of the tier."},
+        "max_total_input_tokens": {"type": "integer", "minimum": 1000, "default": 1500000, "description": "Tier-wide budget (§18.11): no new layer starts after it is spent."},
+        "impact": {
+          "anyOf": [
+            {"type": "string", "enum": ["off", "auto", "on"]},
+            {"type": "object", "additionalProperties": false, "properties": {
+              "mode": {"type": "string", "enum": ["off", "auto", "on"], "default": "auto"},
+              "max_hops": {"type": "integer", "minimum": 1, "maximum": 4, "default": 2, "description": "Reverse call-graph depth (§18.1); hits force \"blast radius ≥\" wording."},
+              "max_nodes": {"type": "integer", "minimum": 10, "maximum": 2000, "default": 200},
+              "lsp_warmup_seconds": {"type": "integer", "minimum": 0, "maximum": 120, "default": 20, "description": "On timeout the language degrades to rg attribution (T = 0.60)."}
+            }}
+          ]
+        },
+        "dataflow": {
+          "anyOf": [
+            {"type": "string", "enum": ["off", "auto", "on"]},
+            {"type": "object", "additionalProperties": false, "properties": {
+              "mode": {"type": "string", "enum": ["off", "auto", "on"], "default": "auto", "description": "Semgrep taint mode over changed files (§18.2); no engine means needs_context only."}
+            }}
+          ]
+        },
+        "mutation": {
+          "anyOf": [
+            {"type": "string", "enum": ["off", "auto", "on"]},
+            {"type": "object", "additionalProperties": false, "properties": {
+              "mode": {"type": "string", "enum": ["off", "auto", "on"], "default": "auto", "description": "Requires tooling.execute_project_code and the §11.3 sandbox; otherwise off, never degraded (§18.3)."},
+              "max_mutants": {"type": "integer", "minimum": 1, "maximum": 1000, "default": 150},
+              "max_minutes": {"type": "integer", "minimum": 1, "maximum": 120, "default": 20}
+            }}
+          ]
+        },
+        "unsafe": {
+          "anyOf": [
+            {"type": "string", "enum": ["off", "auto", "on"]},
+            {"type": "object", "additionalProperties": false, "properties": {
+              "mode": {"type": "string", "enum": ["off", "auto", "on"], "default": "auto"},
+              "safety_min_chars": {"type": "integer", "minimum": 0, "maximum": 500, "default": 40, "description": "CR-UNS-001 floor for a substantive // SAFETY: comment (§18.4)."}
+            }}
+          ]
+        },
+        "api_surface": {
+          "anyOf": [
+            {"type": "string", "enum": ["off", "auto", "on"]},
+            {"type": "object", "additionalProperties": false, "properties": {
+              "mode": {"type": "string", "enum": ["off", "auto", "on"], "default": "auto", "description": "Symbol-level public API diff (§18.5); missing probe degrades to rg with ceiling 0.75."}
+            }}
+          ]
+        },
+        "architecture": {
+          "anyOf": [
+            {"type": "string", "enum": ["off", "auto", "on"]},
+            {"type": "object", "additionalProperties": false, "properties": {
+              "mode": {"type": "string", "enum": ["off", "auto", "on"], "default": "auto"},
+              "max_new_transitive": {"type": "integer", "minimum": 1, "default": 25, "description": "CR-MNT-005 threshold on lockfile transitive delta (§18.6)."},
+              "allowed_licenses": {"type": "array", "items": {"type": "string"}, "default": ["Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MPL-2.0"]}
+            }}
+          ]
+        },
+        "intent": {
+          "anyOf": [
+            {"type": "string", "enum": ["off", "auto", "on"]},
+            {"type": "object", "additionalProperties": false, "properties": {
+              "mode": {"type": "string", "enum": ["off", "auto", "on"], "default": "auto", "description": "Promises-versus-diff checklist (§18.7); checklist text is untrusted data."},
+              "max_promises": {"type": "integer", "minimum": 1, "maximum": 16, "default": 8}
+            }}
+          ]
+        },
+        "ensemble": {
+          "anyOf": [
+            {"type": "string", "enum": ["off", "auto", "on"]},
+            {"type": "object", "additionalProperties": false, "properties": {
+              "mode": {"type": "string", "enum": ["off", "auto", "on"], "default": "auto", "description": "k blind adversarial verifier passes for blocker and near-blocker candidates (§18.8); budget exhaustion downgrades rho, never skips the vote."},
+              "k": {"type": "integer", "minimum": 1, "maximum": 5, "default": 3},
+              "near_block_band": {"type": "number", "minimum": 0, "maximum": 0.2, "default": 0.05, "description": "C_raw distance to the block floor that triggers the ensemble."}
+            }}
+          ]
+        },
+        "re_review": {
+          "anyOf": [
+            {"type": "string", "enum": ["off", "auto", "on"]},
+            {"type": "object", "additionalProperties": false, "properties": {
+              "mode": {"type": "string", "enum": ["off", "auto", "on"], "default": "auto", "description": "Push-diff-aware carry-over, re-verification, and suppression memory (§18.9)."}
+            }}
+          ]
+        },
+        "context": {
+          "anyOf": [
+            {"type": "string", "enum": ["off", "auto", "on"]},
+            {"type": "object", "additionalProperties": false, "properties": {
+              "mode": {"type": "string", "enum": ["off", "auto", "on"], "default": "auto", "description": "Repo map, call-site windows, sibling exemplars within the §4.7 budget (§18.10)."},
+              "call_site_window_lines": {"type": "integer", "minimum": 1, "maximum": 80, "default": 12}
+            }}
+          ]
+        }
+      }
+    },
     "conventions": {
       "type": "object",
       "additionalProperties": false,

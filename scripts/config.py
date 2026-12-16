@@ -65,6 +65,28 @@ DEFAULTS: dict[str, Any] = {
         "timeout_seconds": 900,
         "execute_project_code": False,
     },
+    # v1.5 Advanced Analysis Tier (§18). Declared here so config validation and
+    # the report contract exist before any layer executes; no consumer reads
+    # these keys until the corresponding §18 layer ships, and each layer runs
+    # only when its probe succeeds and budget remains (§18.11).
+    "advanced": {
+        "enabled": "auto",
+        "max_total_input_tokens": 1500000,
+        "impact": {"mode": "auto", "max_hops": 2, "max_nodes": 200, "lsp_warmup_seconds": 20},
+        "dataflow": {"mode": "auto"},
+        "mutation": {"mode": "auto", "max_mutants": 150, "max_minutes": 20},
+        "unsafe": {"mode": "auto", "safety_min_chars": 40},
+        "api_surface": {"mode": "auto"},
+        "architecture": {
+            "mode": "auto",
+            "max_new_transitive": 25,
+            "allowed_licenses": ["Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MPL-2.0"],
+        },
+        "intent": {"mode": "auto", "max_promises": 8},
+        "ensemble": {"mode": "auto", "k": 3, "near_block_band": 0.05},
+        "re_review": {"mode": "auto"},
+        "context": {"mode": "auto", "call_site_window_lines": 12},
+    },
     "conventions": {
         "files": ["CLAUDE.md", "AGENTS.md", "CONTRIBUTING.md", ".claude/rules/*.md"],
         "precedence": ["CLAUDE.md", "AGENTS.md", "CONTRIBUTING.md", ".claude/rules/*.md"],

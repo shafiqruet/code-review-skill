@@ -2,7 +2,7 @@
 
 A code-review skill that runs the repository's own toolchain, reserves the model for intent-versus-implementation reasoning, and reports only findings that survive an adversarial verification pass.
 
-- **Diff-first.** Reviews a PR, branch, commit range, staged work, or explicit diff. Full-repository audit is a separate, sampled, non-blocking mode.
+- **Diff-first.** Reviews a GitHub PR, GitLab MR, branch, commit range, staged work, or explicit diff. Full-repository audit is a separate, sampled, non-blocking mode.
 - **Tool-aware.** Formatting, lint, type, and test output are context, never findings. The skill never re-reports what CI already shows.
 - **Verified.** One verifier per candidate tries to disprove it before anything reaches the report. Unverifiable candidates become one appendix question, not a finding.
 - **Convention-aware.** Rules are quoted verbatim from discovered `AGENTS.md`, `CLAUDE.md`, `.claude/rules/*.md`, `CONTRIBUTING.md`, and lint configs, read from the base revision so a diff cannot rewrite the rules that judge it.
@@ -20,7 +20,7 @@ printf '.code-review/\n' >> .gitignore
 python3 .claude/skills/code-review/scripts/pipeline.py --check
 ```
 
-The skill is versioned with the repository and reviewed like code. Python 3.10+, git 2.30+, and `gh` 2.40+ (for PR targets) are required. `PyYAML` is the only required third-party package; `jsonschema` is optional because the bundle ships a small validator.
+The skill is versioned with the repository and reviewed like code. Python 3.10+, git 2.30+, and `gh` 2.40+ (for GitHub PR targets) are required. `glab` is required only for GitLab MR targets. `PyYAML` is the only required third-party package; `jsonschema` is optional because the bundle ships a small validator.
 
 ### Personal skill
 
@@ -62,6 +62,21 @@ Staged work:
 python3 scripts/pipeline.py review --staged
 ```
 
+GitLab merge request (requires `glab`):
+
+```bash
+python3 scripts/pipeline.py review --mr 7
+# or by URL:
+python3 scripts/pipeline.py review --target https://gitlab.com/acme/widgets/-/merge_requests/7
+```
+
+Post the finished report as MR discussions (dry-run by default; `--live` sends):
+
+```bash
+python3 scripts/pipeline.py post --run <run_id>            # prints the payload only
+python3 scripts/pipeline.py post --run <run_id> --live
+```
+
 Audit mode:
 
 ```bash
@@ -81,7 +96,7 @@ python3 scripts/pipeline.py audit --root . --budget-files 120 --format markdown
 
 ## Configuration
 
-Create `.code-review.yaml` at the repository root. Unknown keys are a hard error; a typo must never silently disable a reviewer. Full reference: `docs/configuration.md`; schema: `schemas/config-1.0.json`.
+Create `.code-review.yaml` at the repository root. Unknown keys are a hard error; a typo must never silently disable a reviewer. Full reference: `docs/configuration.md`; schema: `schemas/config-1.0.json`. The `advanced.*` block is the specified v1.5 Advanced Analysis Tier contract (plan §18): keys validate today, no layer executes yet, and `advanced.enabled: off` guarantees byte-identical v0.1 output.
 
 ```yaml
 version: 1
@@ -105,6 +120,9 @@ tooling:
   execute_project_code: false
 output:
   formats: [json, markdown]
+
+# advanced: {enabled: off}   # v1.5 tier contract (plan §18); keys validate today,
+#                             every layer is probe-and-degrade and executes at v1.5
 ```
 
 ## Signal policy
@@ -157,7 +175,7 @@ The thresholds in the specification are hypotheses until §12 evaluation runs. N
 
 - v0.1 ships the Rust language pack. The deterministic detectors already cover Python, Go, TypeScript, and Rust for the checks that ship per-language bindings; `tests/test_language_coverage.py` executes every declared language and rejects a binding that does not fire (or a clean binding that does). Progressive-disclosure notes for all four languages ship under `references/languages/`; additional packs land at v1.0.
 - Reviewers are model calls. The deterministic scripts gather, validate, score, and render; they do not replace the model's intent reasoning.
-- GitLab MRs, the PR bot, SARIF export, and historical review memory are v1.0/v2.0 features.
+- GitLab MR gather and posting are implemented (`review --mr`, `post`); the re-review-on-push PR bot, SARIF export in CI, and historical review memory are v1.0/v2.0 features.
 - Audit mode is sampled by hotspot score. Absence of a finding is not evidence of absence.
 - The skill is not a security audit, style arbiter, auto-fix system, or merge authority.
 

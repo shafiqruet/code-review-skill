@@ -6,7 +6,7 @@ The config is `.code-review.yaml` at the repository root, or a path passed with 
 version: 1
 
 target:
-  kind: branch            # branch | commit_range | staged | pr | mr (v1.0)
+  kind: branch            # branch | commit_range | staged | pr | mr
   base: origin/main
   head: HEAD
   commit_range: a1b2c3d..HEAD
@@ -68,6 +68,21 @@ tooling:
   timeout_seconds: 900
   execute_project_code: false
 
+advanced:                    # v1.5 Advanced Analysis Tier (plan §18); contract only today
+  enabled: auto              # off = byte-identical to the v0.1 pipeline
+  max_total_input_tokens: 1500000
+  impact: {mode: auto, max_hops: 2, max_nodes: 200, lsp_warmup_seconds: 20}
+  dataflow: {mode: auto}
+  mutation: {mode: auto, max_mutants: 150, max_minutes: 20}
+  unsafe: {mode: auto, safety_min_chars: 40}
+  api_surface: {mode: auto}
+  architecture: {mode: auto, max_new_transitive: 25,
+                 allowed_licenses: [Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC, MPL-2.0]}
+  intent: {mode: auto, max_promises: 8}
+  ensemble: {mode: auto, k: 3, near_block_band: 0.05}
+  re_review: {mode: auto}
+  context: {mode: auto, call_site_window_lines: 12}
+
 conventions:
   files: [CLAUDE.md, AGENTS.md, CONTRIBUTING.md, ".claude/rules/*.md"]
   precedence: [CLAUDE.md, AGENTS.md, CONTRIBUTING.md, ".claude/rules/*.md"]
@@ -87,6 +102,21 @@ output:
   post_comment: false
 ```
 
+## Advanced tier (v1.5, specified)
+
+The `advanced` block is the config contract for the Advanced Analysis Tier
+(plan §18): blast-radius impact analysis, Semgrep taint review, diff-scoped
+mutation gaps, `unsafe`/lock-order auditing, public API surface diffing,
+dependency and layering impact, intent traceability, ensemble verification of
+near-blocker candidates, push-aware re-review, and context engineering. Keys
+validate today; **no layer executes until v1.5 ships**, and every layer is
+probe-and-degrade: a missing tool lowers stated coverage and never blocks a
+review. A layer accepts a bare mode (`off | auto | on`) or a mapping of
+`mode` plus its knobs. `mutation` additionally requires
+`tooling.execute_project_code` and an OS sandbox; without both it is off,
+never degraded. Set `advanced.enabled: off` to guarantee byte-identical v0.1
+output.
+
 ## Target forms
 
 | CLI | Config |
@@ -95,7 +125,7 @@ output:
 | `review --base origin/main --head HEAD` | `target.kind: branch` |
 | `review --commit-range a1b2c3d..HEAD` | `target.kind: commit_range` |
 | `review --staged` | `target.kind: staged` |
-| `review !87` (v1.0) | `target.kind: mr` |
+| `review !87` or an MR URL | `target.kind: mr` |
 
 A `branch` target requires a clean working tree; pass `--allow-dirty` to review the dirty tree and record `dirty_tree: true`. A `staged` target inverts the requirement: the index is the only delta.
 

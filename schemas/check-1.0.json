@@ -6,7 +6,7 @@
   "additionalProperties": false,
   "required": ["id", "version", "name", "dimension", "default_severity", "languages", "description", "trigger_conditions", "evidence_required", "false_positive_guards", "remediation_template", "references", "test_fixtures", "tags"],
   "properties": {
-    "id": {"type": "string", "pattern": "^CR-(COR|BND|CON|RES|ERR|PRF|API|TST|CMP|MNT|DOC|SEC)-[0-9]{3}$", "description": "900-999 is reserved for local packs (§6.4)."},
+    "id": {"type": "string", "pattern": "^CR-(COR|BND|CON|RES|ERR|PRF|API|TST|CMP|MNT|DOC|SEC|IMP|TNT|MUT|UNS|INT|ARC)-[0-9]{3}$", "description": "900-999 is reserved for local packs (§6.4). IMP, TNT, MUT, UNS, INT, and ARC are the v1.5 advanced areas (§18.12)."},
     "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},
     "name": {"type": "string", "minLength": 4, "maxLength": 80},
     "dimension": {"type": "string", "enum": ["correctness", "error_handling", "concurrency", "resource_management", "performance", "api_compatibility", "test_adequacy", "maintainability", "documentation", "convention", "security_smell"]},
@@ -21,6 +21,7 @@
     "test_fixtures": {"type": "array", "minItems": 3, "maxItems": 3, "items": {"type": "string"}, "description": "Exactly failing.diff, passing.diff, expected.json."},
     "tags": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}},
     "deprecated": {"type": "boolean", "default": false},
+    "advanced": {"type": "boolean", "default": false, "description": "v1.5 tier check (§18.12): --check validates its fixtures without running any detector or probe."},
     "replaced_by": {"type": "string", "pattern": "^CR-[A-Z]{3}-[0-9]{3}$"}
   }
 }

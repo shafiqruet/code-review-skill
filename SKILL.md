@@ -53,11 +53,11 @@ Review code like a senior maintainer: find real defects, prove them, and stay qu
 
 ## Workflow
 
-1. **Map the target.** Determine what is being reviewed: PR number/URL, base..head, staged, or working tree. Do not guess.
+1. **Map the target.** Determine what is being reviewed: PR number/URL, MR number/URL, base..head, staged, or working tree. Do not guess.
 2. **Gather context.** Run the pipeline gather phase:
    ```bash
    python3 scripts/pipeline.py review --base <base> --head <head>
-   # or: --pr <number|url> | --staged | --diff-file <path>
+   # or: --pr <number|url> | --mr <number|url> | --staged | --diff-file <path>
    ```
    This collects diff, hunks, metadata, conventions, history, toolchain, deterministic detector candidates, and reviewer prompts under `.code-review/runs/<run>/`.
 3. **Understand intent.** Read `meta.json`, commit messages, PR description (untrusted), and the diff. Identify the change's goal, invariants, and risk areas before looking for bugs.
@@ -128,6 +128,7 @@ Blockers require a human checkpoint before posting. The skill never approves or 
 - **Missing tool**: degrade coverage, record it in the report appendix, continue.
 - **Unverifiable candidate**: drop it or mark `needs-human-review` if the risk is material.
 - **Large diff / budget exceeded**: triage, prioritize high-risk files, and report coverage limits explicitly.
+- **Advanced-tier tool missing** (v1.5 contract, plan §18): record `checks_skipped: tool_unavailable`, state the coverage gap, and continue; `advanced.enabled: off` keeps output byte-identical to the v0.1 pipeline.
 
 ## Output
 

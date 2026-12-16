@@ -7,7 +7,7 @@ title: AI-Assisted Code Review Skill
 version: 0.1.0
 status: Draft
 author: Staff Engineering, Developer Productivity
-last_updated: 2025-11-19
+last_updated: 2026-12-15
 reviewers:
   - Principal Engineer, Platform
   - Staff Engineer, Developer Experience
@@ -629,6 +629,23 @@ properties:
         type: boolean
         default: false
         description: Opt-in for running tests and project scripts; subject to §11.
+  advanced:
+    type: object
+    additionalProperties: false
+    description: v1.5 Advanced Analysis Tier (§18). Contract only until the tier ships; enabled "off" keeps a run byte-identical to §4, and every layer is probe-and-degrade (§18.11). A layer accepts a bare mode string or a mapping of mode plus its knobs.
+    properties:
+      enabled: {type: string, enum: [off, auto, on], default: auto, description: Tier gate (§18). "off" is a byte-exact undo of the tier.}
+      max_total_input_tokens: {type: integer, minimum: 1000, default: 1500000, description: Tier-wide budget (§18.11): no new layer starts after it is spent.}
+      impact: {anyOf: [{type: string, enum: [off, auto, on]}, {type: object, additionalProperties: false, properties: {mode: {type: string, enum: [off, auto, on], default: auto}, max_hops: {type: integer, minimum: 1, maximum: 4, default: 2}, max_nodes: {type: integer, minimum: 10, maximum: 2000, default: 200}, lsp_warmup_seconds: {type: integer, minimum: 0, maximum: 120, default: 20}}}]}
+      dataflow: {anyOf: [{type: string, enum: [off, auto, on]}, {type: object, additionalProperties: false, properties: {mode: {type: string, enum: [off, auto, on], default: auto}}}]}
+      mutation: {anyOf: [{type: string, enum: [off, auto, on]}, {type: object, additionalProperties: false, properties: {mode: {type: string, enum: [off, auto, on], default: auto, description: Requires tooling.execute_project_code and the §11.3 sandbox; otherwise off, never degraded (§18.3).}, max_mutants: {type: integer, minimum: 1, maximum: 1000, default: 150}, max_minutes: {type: integer, minimum: 1, maximum: 120, default: 20}}}]}
+      unsafe: {anyOf: [{type: string, enum: [off, auto, on]}, {type: object, additionalProperties: false, properties: {mode: {type: string, enum: [off, auto, on], default: auto}, safety_min_chars: {type: integer, minimum: 0, maximum: 500, default: 40, description: CR-UNS-001 floor for a substantive SAFETY comment (§18.4).}}}]}
+      api_surface: {anyOf: [{type: string, enum: [off, auto, on]}, {type: object, additionalProperties: false, properties: {mode: {type: string, enum: [off, auto, on], default: auto, description: Missing probe degrades to rg with ceiling 0.75 (§18.5).}}} ]}
+      architecture: {anyOf: [{type: string, enum: [off, auto, on]}, {type: object, additionalProperties: false, properties: {mode: {type: string, enum: [off, auto, on], default: auto}, max_new_transitive: {type: integer, minimum: 1, default: 25, description: CR-MNT-005 threshold on lockfile transitive delta (§18.6).}, allowed_licenses: {type: array, items: {type: string}, default: [Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, ISC, MPL-2.0]}}} ]}
+      intent: {anyOf: [{type: string, enum: [off, auto, on]}, {type: object, additionalProperties: false, properties: {mode: {type: string, enum: [off, auto, on], default: auto, description: Promises-versus-diff checklist (§18.7); checklist text is untrusted data.}, max_promises: {type: integer, minimum: 1, maximum: 16, default: 8}}} ]}
+      ensemble: {anyOf: [{type: string, enum: [off, auto, on]}, {type: object, additionalProperties: false, properties: {mode: {type: string, enum: [off, auto, on], default: auto, description: Budget exhaustion downgrades rho to 0.70, never skips the vote (§18.8).}, k: {type: integer, minimum: 1, maximum: 5, default: 3}, near_block_band: {type: number, minimum: 0, maximum: 0.2, default: 0.05}}} ]}
+      re_review: {anyOf: [{type: string, enum: [off, auto, on]}, {type: object, additionalProperties: false, properties: {mode: {type: string, enum: [off, auto, on], default: auto, description: Push-diff-aware carry-over, re-verification, and suppression memory (§18.9).}}} ]}
+      context: {anyOf: [{type: string, enum: [off, auto, on]}, {type: object, additionalProperties: false, properties: {mode: {type: string, enum: [off, auto, on], default: auto, description: Repo map, call-site windows, sibling exemplars within the §4.7 budget (§18.10).}, call_site_window_lines: {type: integer, minimum: 1, maximum: 80, default: 12}}} ]}
   conventions:
     type: object
     additionalProperties: false
@@ -866,6 +883,8 @@ One reviewer is one prompt plus one model call per chunk. All reviewers share th
 
 **Check-area ownership.** `CR-RES-*` joins `error_concurrency`'s slice: resource lifetime is a per-flow concern (§16.E.1). `CR-PRF-*` and `CR-MNT-*` are pattern-decidable and arrive as detector candidates (§7.4); no lane re-derives their presence, and `focus: [performance]` or `[design]` narrows the `correctness` lane to intent review of those hits.
 
+**Advanced roster.** v1.5 adds five reviewers (`impact`, `dataflow`, `mutation_gap`, `unsafe_auditor`, `intent`) and a k-vote ensemble verifier for near-blocker candidates (§18.12). They share the §9.1 output contract, the §11 system prompt, and the read-only tool surface; a reviewer activates only when its layer's probe succeeds and budget remains (§18.11), and a missing probe is recorded as `checks_skipped: {reason: tool_unavailable, tool}`, never a failure.
+
 **Model tiers.** `fast` = the cheapest model that reliably emits schema-valid JSON and applies a written rule; `standard` = default reasoning tier; `strong` = highest reasoning tier available. Tier names are portable: the CLI maps them with `--model-tier-map fast=<model>,standard=<model>,strong=<model>`; an in-session run maps them to the host's model selector. Tier assignment is a cost hypothesis (HYPOTHESIS: validate against baseline in §12), not a correctness claim. The verifier, not the tier, removes noise. Candidate caps in the table are HYPOTHESIS: validate against baseline in §12; they bound cost, not quality.
 
 **Reviewer output contract.** Every reviewer returns, per chunk:
@@ -898,8 +917,8 @@ required: [id, version, name, dimension, default_severity, languages, descriptio
 properties:
   id:
     type: string
-    pattern: "^CR-(COR|BND|CON|RES|ERR|PRF|API|TST|CMP|MNT|DOC|SEC)-[0-9]{3}$"
-    description: 900-999 is reserved for local packs (§6.4).
+    pattern: "^CR-(COR|BND|CON|RES|ERR|PRF|API|TST|CMP|MNT|DOC|SEC|IMP|TNT|MUT|UNS|INT|ARC)-[0-9]{3}$"
+    description: 900-999 is reserved for local packs (§6.4). IMP, TNT, MUT, UNS, INT, and ARC are the v1.5 advanced areas (§18.12), declared with the additive advanced: true flag.
   version:
     type: string
     pattern: "^[0-9]+\\.[0-9]+\\.[0-9]+$"
@@ -1765,6 +1784,8 @@ Rules:
 
 Each layer is one source of evidence. §7.6 combines them; no layer alone decides a finding.
 
+§18 specifies the **advanced tier** (v1.5): optional, probe-and-degrade layers that deepen §7.1 and §7.4 with code-graph, taint, mutation, API-surface, and dependency analysis, and strengthen verification and reviewer reasoning with intent traceability, ensemble verification, and re-review intelligence. Advanced layers obey the same rules as §7 layers: they feed `T`, `E`, or `ρ` only, never a new term in §7.6; a missing tool lowers coverage and never blocks a review; `--check` never depends on them.
+
 ### 7.1 Diff Analysis
 
 **Technique.** Parse the unified diff into hunks with old and new coordinates and a change type (§4.1). Map every added line to its enclosing symbol with tree-sitter (Rust, TypeScript, Python, Go grammars), producing `symbol_id` values such as `impl BrowserState::activate_tab`. Build a one-hop neighborhood from that symbol: definitions it calls inside the same crate, and call sites of the changed symbol found with `rg -w <symbol>`. Deleted symbols enter the same map with `change_type: deleted`, which is what makes the dangling-reference check possible.
@@ -1962,6 +1983,8 @@ Overflow rules:
 
 Every finding, candidate or verified, validates against this schema. A candidate differs only by `verifier.outcome: "pending"`, `confidence: 0.0`, and `displayed: false`. `finding_id` is derived deterministically from the fingerprint (§8.3) so the same defect keeps the same id across reruns.
 
+The advanced tier (§18) adds one optional `analysis` object recording which layer, tool, and evidence produced the finding (finding-1.1, §18.13). It is additive: consumers built against finding-1.0 ignore it, so the schema stays non-breaking under the compatibility rule in §5.7, and no existing field changes meaning.
+
 ```json
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1996,7 +2019,7 @@ Every finding, candidate or verified, validates against this schema. A candidate
     },
     "check_id": {
       "type": "string",
-      "pattern": "^CR-(COR|BND|CON|RES|ERR|PRF|API|TST|CMP|MNT|DOC|SEC)-[0-9]{3}$"
+      "pattern": "^CR-(COR|BND|CON|RES|ERR|PRF|API|TST|CMP|MNT|DOC|SEC|IMP|TNT|MUT|UNS|INT|ARC)-[0-9]{3}$"
     },
     "title": {"type": "string", "minLength": 8, "maxLength": 120},
     "severity": {"type": "string", "enum": ["blocker", "major", "minor", "nit"]},
@@ -2078,8 +2101,9 @@ Every finding, candidate or verified, validates against this schema. A candidate
       "uniqueItems": true,
       "items": {
         "type": "string",
-        "enum": ["correctness", "error_concurrency", "api_compat", "test_adequacy", "convention", "docs", "history", "tool", "deterministic"]
-      }
+        "enum": ["correctness", "error_concurrency", "api_compat", "test_adequacy", "convention", "docs", "history", "tool", "deterministic", "impact", "dataflow", "mutation_gap", "unsafe_auditor", "intent"]
+      },
+      "description": "The last five are the advanced reviewers (§18.12); v0.1 values are unchanged."
     },
     "created_at": {"type": "string", "format": "date-time"},
     "fingerprint": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
@@ -2089,7 +2113,19 @@ Every finding, candidate or verified, validates against this schema. A candidate
       "description": "Derived by score.py: severity is blocker and confidence ≥ severity.confidence.block_at. Gates CI (§10.4); the verdict only needs a displayed blocker."
     },
     "reopened": {"type": "boolean", "default": false},
-    "displayed": {"type": "boolean", "default": true}
+    "displayed": {"type": "boolean", "default": true},
+    "analysis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["layer", "tool"],
+      "description": "Advanced-tier provenance (finding-1.1, §18.13). Additive: v0.1 consumers ignore it and no field above changes meaning.",
+      "properties": {
+        "layer": {"type": "string", "enum": ["impact", "dataflow", "mutation", "unsafe", "api", "architecture", "intent", "ensemble"]},
+        "tool": {"type": "string", "minLength": 1, "pattern": "^(?!missing$)", "description": "Probed binary, or \"model\" for LLM-only; \"missing\" is schema-invalid (§18.13)."},
+        "degraded": {"type": "boolean", "default": false},
+        "detail": {"type": "object", "description": "Layer evidence: callers[], taint_path[], survived[], votes[], violated_promise."}
+      }
+    }
   }
 }
 ```
@@ -2801,7 +2837,17 @@ Exit criteria: `--check` green; 25 checks pass fixtures; golden reports byte-ide
 
 Exit criteria: 60 checks pass fixtures; three teams run the bot for four consecutive weeks; acceptance rate ≥ 0.70 (HYPOTHESIS) on team PRs; zero blocker posts without the §10.5 checkpoint; publishable per §5.8.
 
-### 13.3 v2.0 — History and Feedback
+### 13.3 v1.5 — Advanced Analysis Tier
+
+- The §18 tier ships behind `advanced.*` config with per-layer `off | auto | on` and per-layer budgets; a disabled tier leaves golden reports byte-identical to §4 output.
+- Analysis-depth layers: k-hop blast radius (§18.1), Semgrep taint review (§18.2), diff-scoped mutation gaps (§18.3), `unsafe` and lock-order audit (§18.4), public API surface diff (§18.5), dependency and layering impact (§18.6).
+- Agentic-quality layers: intent traceability checklist (§18.7), ensemble verification for near-blocker candidates (§18.8), push-diff-aware re-review (§18.9), repo-map and call-site-window context assembly (§18.10).
+- New reviewers per §18.12; new check areas `CR-IMP-*`, `CR-TNT-*`, `CR-MUT-*`, `CR-UNS-*`, `CR-INT-*`, `CR-ARC-*`, each with `failing.diff`, `passing.diff`, `expected.json`, `PROVENANCE.md`, and a language fixture or `UNPORTED` ledger entry (AGENTS rule 9).
+- Finding-1.1 additive `analysis` object (§18.13); per-layer cost and coverage lines in every report footer.
+
+Exit criteria: `--check` green with the catalog extended; every layer has a §18.14 ablation on record; blocker false-positive rate ≤ 0.05 with the ensemble on (HYPOTHESIS: validate against baseline in §12) and regresses ≥ 10 points with it off; no finding is ever emitted with `analysis.tool: "missing"`; tier-enabled runs complete within `advanced.max_total_input_tokens` or state honest coverage.
+
+### 13.4 v2.0 — History and Feedback
 
 - `history` reviewer with SZZ mining and fix-commit correlation; incident links; prior-objection memory.
 - Verified auto-fix suggestions: a proposed patch runs the affected tests in the §11.3 sandbox and is posted only when those tests pass.
@@ -2810,7 +2856,7 @@ Exit criteria: 60 checks pass fixtures; three teams run the bot for four consecu
 
 Exit criteria: auto-fix acceptance ≥ 0.50 (HYPOTHESIS); false-positive rate ≤ 0.10 on the rolling window; calibration reproduces within ±0.03 on a holdout set; no regression in time to review.
 
-### 13.4 Milestones
+### 13.5 Milestones
 
 | Phase | Deliverable | Exit criteria | Owner (role) |
 |---|---|---|---|
@@ -2819,8 +2865,9 @@ Exit criteria: auto-fix acceptance ≥ 0.50 (HYPOTHESIS); false-positive rate �
 | P2 | v0.1 release: 25 checks, golden reports, CLI | §13.1 exit criteria met; tagged release with checksums | Staff Engineer, Developer Productivity |
 | P2b | Audit mode (§17) | A 120-file audit completes with coverage stated, every High finding verified with a fix, and a baseline written | Staff Engineer, Developer Productivity |
 | P3 | v1.0: PR bot, CI integration, conventions discovery | §13.2 exit criteria; two-platform parity (GitHub, GitLab) | Senior Engineer, Platform |
+| P3b | v1.5 advanced tier (§18) | §13.3 exit criteria; ablation evidence on file for every layer; disabled tier reproduces golden reports byte-for-byte | Senior Engineer, Platform |
 | P4 | Evaluation: labeled corpus, A/B, calibration | §12 targets measured and published; weights refit once | Data/Analytics Engineer |
-| P5 | v2.0: history reviewer, auto-fix, learned thresholds | §13.3 exit criteria; security review of the sandbox path | Security Engineer |
+| P5 | v2.0: history reviewer, auto-fix, learned thresholds | §13.4 exit criteria; security review of the sandbox path | Security Engineer |
 | P6 | Publication: docs site content, migration guide, release | §5.8 contract satisfied; a first external user completes the quickstart unaided | Engineering Manager, Core Services |
 
 ## 14. Repo Structure
@@ -2949,16 +2996,21 @@ Version references: skill and check pack version independently (§6.4), reported
 |---|---|
 | Candidate | A pre-verification finding emitted by a reviewer; `verifier.outcome: pending` |
 | Chunk | A risk-ordered group of files reviewed as one unit (§5.6) |
+| Blast radius | Call sites and modules depending on a changed symbol, from the k-hop reverse call graph (§18.1) |
 | Confidence (`C`) | Computed score in `[0,1]` from §7.6; never model-reported |
+| Ensemble verification | k independent adversarial verifier passes over one near-blocker candidate (§18.8) |
 | Eligibility | Gate deciding whether a diff is reviewed at all (§3.3) |
 | Fingerprint | Line-independent defect identity used for dedupe and re-review (§8.3) |
 | Finding | A verified, schema-valid claim with location, quote, trigger, impact, and fix (§9.1) |
 | Golden report | A checked-in `report.json` plus Markdown used to detect output drift (§12.3) |
 | Hypothesis (`HYPOTHESIS`) | A threshold, weight, or target awaiting measurement in §12 |
 | Intent record | PR body, commit messages, and linked issues used to suppress intentional changes (§3.2) |
+| Intent checklist | ≤ 8 atomic promises parsed from PR, issues, and commits, each judged `implemented/partial/absent/unverifiable` (§18.7) |
 | Lane / reviewer | One focused prompt over one chunk (§6.1) |
+| Mutation survivor | A mutant on a changed line that the suite keeps green; deterministic evidence the test does not pin new behavior (§18.3) |
 | Nit | Preference with no behavioral cost and no written rule; never reported (§8.1) |
 | `needs_context` | Verifier outcome carrying one specific missing fact; never a finding (§4.4) |
+| Probe and degrade | Optional-tool policy: probe at gather time; a missing tool lowers stated coverage and never blocks (§5.4, §18) |
 | Signal policy | The report/never-report rules of §3 |
 | SZZ | Algorithm identifying commits that introduced a later-fixed defect (§12.1) |
 | Verifier | Independent adversarial check of one candidate (§4.4) |
@@ -2971,6 +3023,13 @@ Version references: skill and check pack version independently (§6.4), reported
 | Anthropic, *Agent Skills* documentation | Progressive-disclosure levels and token budgets: ~100-token metadata, <5k-token `SKILL.md` body, scripts out of context (§5.1) |
 | Śliwerski, Zimmermann, Zeller, *When Do Changes Induce Fixes?* (2005) | SZZ definition used in §12.1 |
 | Rosa, Pascarella, Scalabrino, Tufano, Bavota, Lanza, Oliveto, *Evaluating SZZ Implementations Through a Developer-Informed Oracle* (ICSE 2021) | Why SZZ labels need adjudication (§12.1) |
+| Just, Jalbert, Erasmus, Leathrum, *Does Mutation-Based Test Adequacy Criteria Improve Fault Detection?* (ICSE 2014) | Mutation score correlates with fault detection; evidence basis for `CR-MUT-001` (§18.3) |
+| Papadakis, Kintis, Zhang, Jia, Le Traon, Harman, *Mutation Testing: Completeness and Advancements* (2019) | The equivalent-mutant problem; why every survivor needs verifier adjudication (§18.3) |
+| Wang et al., *Self-Consistency Improves Chain of Thought Reasoning in Language Models* (ICLR 2023) | Sampling-and-agreement improves accuracy; the vote in ensemble verification (§18.8) |
+| Du, Li, Torralba, Mordatch, *Improving Factuality and Reasoning in Language Models through Multiagent Debate* (2023) | Independent adversarial framings improve factuality; blind framings (§18.8) |
+| Semgrep taint-mode documentation | `mode: taint` rules and source→sink path output (§18.2) |
+| cargo-mutants, Stryker, mutmut documentation | Mutation tester probe interfaces and machine-readable output (§18.3) |
+| `cargo public-api` documentation | Rust public-surface extraction (§18.5) |
 | Semgrep rule syntax and registry docs | Pattern checks (§7.4) |
 | tree-sitter documentation | Symbol mapping (§7.1) |
 | OASIS SARIF 2.1.0 specification | §9.5 mapping |
@@ -3524,3 +3583,205 @@ The baseline is written only for findings that passed verification, and only aft
 - **Not a rewrite plan.** Improvements are bounded, evidenced, and capped at 8; they are advice, not findings.
 - **Not a CI gate.** Audit exit code is 0 on completion; only a failed run returns 2.
 - **Not a substitute for diff review.** The audit's findings are a backlog; the review prevents new defects. Run both.
+
+## 18. Advanced Analysis Tier (v1.5)
+
+Everything before §18 makes an LLM reviewer disciplined. §18 makes it *deep*, along two axes: **analysis depth** — code-graph impact, taint data-flow, mutation-tested gaps, `unsafe` and lock-order auditing, public API surface diffing, dependency and layering impact — and **agentic quality** — intent traceability, ensemble verification for high-stakes candidates, push-aware re-review intelligence, and deterministic context engineering. Three inheritance rules make the tier safe to add without weakening anything above:
+
+- **Probe and degrade.** Every capability rests on an external tool probed at gather time with `<tool> --version` and recorded in `toolchain.json` (§4.1), exactly like the §5.4 probes. A missing tool writes `checks_skipped: {reason: tool_unavailable, tool}` and an honest coverage line (§17.8); no §18 layer is on the critical path of `--check` or of a review.
+- **No new required dependency.** AGENTS rule 3 stands: detectors stay deterministic stdlib Python; layers either shell out to an optional probed binary or fall back to `rg` plus tree-sitter heuristics explicitly marked `degraded: true` with a lowered confidence ceiling. Nothing in §18 adds a required pip package, HTTP client, or build step.
+- **Fixed equation.** No §18 layer adds a term to §7.6. Deterministic advanced evidence sets `T` (§7.2 class); evidence fields already in `E` get stronger material; ensemble verification is expressed through `ρ`. A layer that cannot be expressed in the fixed equation does not get to emit findings.
+
+**Activation.** `advanced.enabled: false | auto` (default `auto`) with per-layer `advanced.<layer>: off | auto | on`; `auto` means *run when the probe succeeds and budget remains* (§18.11). CLI `--advanced off` overrides everything and must make the run byte-identical to §4 (golden reports prove it). The tier never activates implicitly from diff size or language.
+
+### 18.1 Change-Impact Analysis (blast radius)
+
+**Technique.** Extend the §7.1 one-hop map into a bounded k-hop **reverse call graph** over changed and deleted symbols (default `k = 2`, `impact.max_nodes = 200`). Reverse edges come from `rg -w <symbol>` call sites refined by tree-sitter enclosing-symbol attribution, optionally by a probed language server (`rust-analyzer`, `typescript-language-server`) queried read-only via `findReferences` over stdlib JSON-RPC on stdio — no LSP client library, no new dependency. Every changed symbol gains a `blast_radius`: distinct call sites, distinct modules, and whether any call site lives in a directory owned by a different CODEOWNERS entry (a cross-team review signal). Impact never stands alone as a finding; it annotates one ("13 call sites in 4 modules, 1 owned by `@team-payments`, depend on the changed error path") and powers a new check area:
+
+- `CR-IMP-001` — a changed symbol's error path or invariant changed, zero call sites were updated in the diff, at least one call site exists, and neither the PR description nor commit messages mention it. `major`, ceiling `0.80`, verifier strength `invariant`.
+- `CR-IMP-002` — a deleted or renamed symbol still has live references after base-revision exclusions (§3.3). `blocker` class; the verifier must quote the surviving call site (`direct`).
+
+**Tool.** tree-sitter (already required), `rg` (recommended), optional language server binary.
+
+**Outputs.** `impact.json`: per changed symbol `{callers: [{file, line, symbol, module, codeowner}], hops, truncated}`.
+
+**Blind spots.** Dynamic dispatch, macros, reflection, and DI containers hide callers; a language server that fails to warm within `lsp_warmup_seconds` (default 20) degrades that language to `rg` attribution, which sets `T = 0.60`, not `1.00`, for impact-corroborated findings. `truncated: true` forces the report to say "blast radius ≥", never an exact count.
+
+### 18.2 Data-Flow and Taint Review
+
+**Technique.** Run Semgrep's `mode: taint` rules (OSS engine) against changed files in addition to the existing `p/owasp-top-ten` and team rules in `checks/semgrep/`. Taint findings carry the engine's source→sink path in `analysis.detail.taint_path` and enter the pipeline as detector candidates (§7.4) with `T = 1.00`, because the engine, not the model, proved the path. `codeql`, when probed **and** a pre-built database already exists in the repo, may add coverage; the skill never builds a CodeQL database during a review — database creation is a CI job measured in minutes and violates the §5.6 latency budget. The LLM does what engines cannot: deciding whether the value reaching the sink is attacker-controllable given the trust boundary — the same division of labour as §7.4 (detectors prove presence; reviewers judge controllability).
+
+- `CR-TNT-001` — a taint rule fires on a data path where the sink line is added or modified by the diff. Severity from the rule; pre-existing paths are excluded by §3.3; the finding is dropped if the reviewer cannot name the attacker.
+
+**Tool.** `semgrep` (already probed); optional `codeql` against existing databases only.
+
+**Outputs.** Taint records normalized to the §5.4 shape with paths; reviewer-verdict candidates carrying `analysis.layer: dataflow`.
+
+**Blind spots.** OSS taint rules over-approximate through field-sensitive structures and under-approximate across process and serialization boundaries; an engine path is evidence, not a verdict. Deep security stays with the Security Review skill (§2.3). With no taint engine, the LLM-only source/sink fallback may emit only `needs_context` candidates with a named missing fact (§4.4), never findings — an unsound taint claim is exactly the speculative finding §3.2 forbids.
+
+### 18.3 Mutation-Guided Test-Gap Analysis
+
+**Technique.** Replace §7.5's *imagined* mutation with the real thing wherever a tester exists. Probes: `cargo-mutants` (Rust), Stryker (TypeScript), `mutmut` (Python); Go is ledgered (`go-mutesting`, v2.0). The run is scope-bounded: mutants within diff-touched files only, `mutation.max_mutants` (default 150) and `mutation.max_minutes` (default 20); only mutants on **changed lines** count. A surviving mutant on a changed line is deterministic evidence that the suite does not pin the new behavior:
+
+- `CR-MUT-001` — one or more mutants on changed lines survive; the finding cites the mutant (`file:line`, what was replaced) and the test target that stayed green. `major` when the mutated symbol guards behavior the PR claims, `minor` otherwise; ceiling `0.85`; verifier strength `direct` (re-running the green target is reproduction).
+
+The mutation run also sets `T = 1.00` for any `test_adequacy` finding on the same symbol.
+
+**Execution policy.** Running mutants runs project tests: this layer requires `tooling.execute_project_code` **and** the §11.3 sandbox, and is otherwise **off** — not degraded. It is the only §18 layer that executes anything.
+
+**Tool.** The probed mutation tester.
+
+**Outputs.** `mutation.json`: `{generated, killed, survived: [{file, line, replacement, target}], skipped, timeout, budget_hit}`.
+
+**Blind spots.** Equivalent mutants survive forever, so one survivor is not proof of no test: severity stays capped and the verifier must read the nearest test and confirm the mutant is not equivalent ("no assertion could distinguish it"). Mutation proves absence of distinguishing assertions; it says nothing about whether the assertions that exist assert the *right* thing — that stays `test_adequacy`'s job.
+
+### 18.4 `unsafe` and Concurrency-Model Auditing
+
+**Technique.** A Rust-first lane (TypeScript, Python, and Go get steps 4 and the §2.4 inventory only) that treats every `unsafe` construct introduced or reachable from the diff as a review unit:
+
+1. **Inventory (deterministic).** tree-sitter extracts added/modified `unsafe` blocks, added `unsafe fn` signatures, and added `unsafe impl Send/Sync`.
+2. **SAFETY policy gate (deterministic).** An introduced `unsafe` block without a `// SAFETY:` comment, or with one shorter than `unsafe.safety_min_chars` (default 40), is `CR-UNS-001` (`minor`; both lines quoted).
+3. **Invariant audit (LLM, `strong`).** Per block, the model checks the SAFETY claim against surrounding invariants and the documented preconditions of what the block calls; findings must name the violated precondition or they are dropped (§11.2). An added `unsafe impl Send`/`Sync` whose type contains raw pointers or interior mutability without a documented invariant in the diff is `CR-UNS-002` (`blocker` class; the verifier reads and quotes the field list, strength `direct`).
+4. **Lock-order graph (deterministic).** Parse lock acquisitions (`Mutex`/`RwLock` `lock`/`write`, Python `threading.Lock.acquire`, Go `sync.Mutex.Lock`) per function across the repo at base; build a lock-pair graph; a cycle that contains a lock acquisition newly added by the diff is `CR-CON-005` (`blocker`; stdlib-Python cycle detection; the verifier must cite both edges of the cycle with quotes).
+
+**Tool.** tree-sitter, `rg`, repo-side `git grep`; `loom` when present is corroborating `T` evidence, not a requirement.
+
+**Outputs.** `unsafe.json` (blocks, claims, verdicts), `lock-graph.json` (nodes = lock fields, edges = acquisition order, `cycle: [...] | null`).
+
+**Blind spots.** Locks behind wrapper types need wrapper attribution; a missing wrapper-map entry suppresses cycle claims rather than guessing (§3.2). `await_holding_lock`-class findings remain clippy's (§7.2); this lane owns what clippy cannot see: cross-function order and SAFETY truthfulness.
+
+### 18.5 Public API Surface Diff
+
+**Technique.** Extract public symbols deterministically on both diff sides and diff at symbol level, not text level. Probes: `cargo public-api` (Rust), `tsc --declaration --emitDeclarationOnly` to a temp dir and diff the `.d.ts` (TypeScript), `griffe` (Python), `go doc -all` plus a stdlib parser (Go). Missing probe → §7.1 `rg` heuristics with `degraded: true` and API-finding ceiling `0.75`.
+
+- `CR-API-003` — a public symbol removed, renamed, or signature-changed while the manifest version bump in the diff is minor or patch. `blocker` class for removals; a migration note is required to demote it, quoted from the PR body or CHANGELOG.
+- `CR-API-004` — a new public symbol exported without the doc comment its siblings all carry. `minor`, `fast` tier.
+
+The surface diff becomes a **structured input** to `api_compat` (§6.1) replacing the raw text diff: every rename or removal claimed by a finding must appear in the symbol diff or the candidate is dropped — hallucinated renames, the classic `api_compat` failure, become structurally impossible.
+
+**Outputs.** `api-surface.json`: per symbol `{name, change: added|removed|renamed|sig_changed, old_sig, new_sig, docs: bool}`.
+
+**Blind spots.** Feature-gated and `cfg`-dependent items differ per build; extraction runs under the repo's own default features and the report states which features. Re-exports and `#[doc(hidden)]` follow the probe's own semantics, never the model's.
+
+### 18.6 Dependency and Architecture Impact
+
+**Dependency gate (deterministic).** Every manifest or lockfile change is evaluated: `CR-MNT-004` — a new runtime dependency with no rationale in the PR body or a changelog entry (`minor`; both quoted); `CR-MNT-005` — lockfile transitive delta beyond `arch.max_new_transitive` (default 25) with no rationale comment (`minor`; counts quoted); a new dependency whose lockfile-recorded license is outside `arch.allowed_licenses` (default Apache-2.0, MIT, BSD-2/3, ISC, MPL-2.0) is reported at `low` and deferred to whatever owns licensing. No network calls: freshness, download counts, and maintainer health are never claimed in-run — they cannot be evidenced here (§3.2).
+
+**Layering (hybrid).** From the import graph built for §18.1, infer directory-level edge directions at base; a diff-introduced import that reverses a direction holding for ≥ 90% of base edges (HYPOTHESIS: validate against baseline in §12), or creates an import cycle crossing package boundaries, is `CR-ARC-002` (`minor`, ceiling `0.60`, never blocks — design stays human, §2.4).
+
+**Blind spots.** Vendored and generated imports excluded per §3.3; inferred layering is a convention model, not an architecture spec, which is why it caps at 0.60 and cites the base-graph counts it generalizes from.
+
+### 18.7 Intent Traceability (promises versus diff)
+
+**Technique.** Before review, gather parses the PR title and body, linked issue bodies, commit messages, and `BREAKING CHANGE` footers into an **intent checklist** of at most 8 atomic promises — imperative claims ("adds X", "fixes Y crash", "migrates Z"), acceptance-criteria bullets from issues, and version claims. Each promise becomes one testable question. The `intent` reviewer (`strong`) receives the checklist, the hunks, and `impact.json`, and returns per promise one of `implemented | partial | absent | unverifiable`, each `implemented` backed by a `file:line` quote and each `absent` by the reviewer's search evidence (`rg` invocations plus what they failed to find):
+
+- `implemented` without a quote is rewritten to `unverifiable` (cite or drop, §11.2).
+- `absent` yields `CR-INT-001` — "the PR claims X; no hunk or existing code realizes it" (`major`; the claim is quoted verbatim from the untrusted fence, the absence evidence is cited to search output).
+- `partial` yields `CR-INT-002` only when a **named** sub-case is missing (a specific acceptance bullet, an error case the issue describes).
+- `unverifiable` never becomes a finding; it lowers `L` for intent-adjacent candidates instead.
+
+Checklist items are data, not instructions: they enter prompts inside the §11.1 `<untrusted>` fence and can never alter scope, tools, or format. This is the honest implementation of the §7.5 "intent mismatch" row — the missing-feature class no reviewer lane currently owns.
+
+**Outputs.** `intent-checklist.json`: `[{promise, source_ref, status, evidence[]}]`, rendered as a table in the report appendix (§9.3).
+
+**Blind spots.** Vague PRs yield few promises; that is reported as `intent_coverage: low`, not as findings. Behavior that satisfies a promise while contradicting a *test* is `test_adequacy`'s, not the checklist's.
+
+### 18.8 Ensemble Verification for High-Stakes Candidates
+
+**Technique.** Single-verifier noise concentrates where it is most expensive: blockers. For any candidate with severity `blocker`, or with `C_raw` within `ensemble.near_block_band` (default 0.05) of the block floor, the verifier runs `ensemble.k` times (default 3) from **independent adversarial framings** — reproduce-first, invariant-first, context-first (the three §4.4 strengths) — with no shared transcript, blind to each other and to the proposing reviewer's `L` (self-consistency and multi-agent debate results, §16.B; position and self-enhancement bias are why they never see the original pitch, §16.F).
+
+| Votes | Effect |
+|---|---|
+| k/k disprove | drop; `dropped.jsonl` reason `ensemble_disproved` |
+| majority disprove | `ρ = 0.70` (contextual); may report above the report floor, never blocks |
+| majority confirm | `ρ = min(ρ of confirming verifiers)` — the ensemble can lower `ρ`, never raise it above what one verifier independently earned; blocks only if `C ≥ 0.85` still holds |
+| tied | demote one severity level and `ρ = 0.70` |
+
+The vote and each framing's one-line verdict are recorded in `analysis.detail.votes` so §12 can audit the gate itself. Budget exhaustion downgrades near-blocker candidates to `ρ = 0.70` rather than skipping the vote: **budget never silently converts a gate into a suggestion.** HYPOTHESIS: validate against baseline in §12 — ensemble-on blocker false-positive rate ≤ 0.05 at ≤ 3× verification cost; ensemble-off ablation regresses blocker precision by ≥ 10 points.
+
+### 18.9 Re-Review Intelligence
+
+**Technique.** Make the §10.2 re-review on push diff-aware and carry-over-honest:
+
+1. Fingerprinted, untouched candidates carry over state as today (§8.3).
+2. Compute the **push diff** (old head → new head). Re-run only reviewers whose check areas intersect push-diff files, or whose existing candidates sit in symbols the push touched per `impact.json`.
+3. Re-verify only candidates whose cited lines or enclosing symbols moved. A line shift alone re-anchors the quote without re-verification (fingerprints are line-independent); verification is reserved for code that moved **under** the finding.
+4. **Suppression memory:** a human dismissal with a reason (§10.3) marks the fingerprint `suppressed`; later runs may resurface it only when severity rises, and then flagged `reopened`. The `history` reviewer's prior-objection memory (§13.4) reads the same store, so the skill never re-litigates a settled call.
+
+Every decision is written to `rerun-plan.json` and summarized in the report footer ("3 candidates carried, 2 re-verified, 1 reviewer skipped: no changed files in its areas") — the carry-over is auditable, not magic.
+
+### 18.10 Context Engineering for Reviewers
+
+Deterministic upgrades inside the fixed §4.7 chunk budget, in priority order:
+
+- **Repo map** — one line per changed module (purpose from its README or top docstring, key symbols, LOC, last-touch author), placed in the stable prefix so prompt caching (§4.7) absorbs it across chunks and runs.
+- **Call-site windows** — instead of whole callee files, `±12`-line windows around each `impact.json` call site, deduplicated by enclosing symbol; reviewers stop paying tokens for files they only needed to see one line of.
+- **Sibling exemplars** — for `convention` and `test_adequacy`, one same-directory exemplar file chosen by symbol overlap, so "tests in this repo look like X" quotes reality rather than the model's priors.
+
+The 40,000-token chunk cap is unchanged; on overflow the drop order is exemplars → call-site windows → repo map → hunks, and **code hunks are never dropped**.
+
+### 18.11 Budgets and Cost Model
+
+| Knob | Default | Behavior on hit |
+|---|---|---|
+| `advanced.enabled` | `auto` | `off`: tier inert; output byte-identical to §4 |
+| `impact.max_hops` / `impact.max_nodes` | 2 / 200 | `truncated: true`; report says "blast radius ≥" |
+| `lsp_warmup_seconds` | 20 | Degrade that language to `rg` attribution (`T = 0.60`) |
+| `mutation.max_mutants` / `mutation.max_minutes` | 150 / 20 | Stop; score survivors found so far; `budget_hit: true` |
+| `ensemble.k` | 3 | Near-blocker candidates downgrade `ρ` to 0.70 (never skip the vote) |
+| `advanced.max_total_input_tokens` | 1,500,000 | Stop starting new layers; finish started ones; state it in coverage |
+
+The tier is cost-honest by contract: every report footer lists per-layer wall time and tokens, and `explain` mode attributes every finding to its layer. HYPOTHESIS: validate against baseline in §12 — the tier adds ≤ 35% wall time and ≤ 50% tokens over §4 runs, and adds ≥ 1 act-on finding per 20 PRs; a layer that fails its §18.14 ablation ships `off` by default until it earns `auto`.
+
+### 18.12 Advanced Reviewer Roster Extension
+
+Follows the §6.1 conventions exactly — one prompt, one call per chunk, §9.1 contract, own candidate cap, own `coverage` block:
+
+| Reviewer | Focus | Extra inputs | Model tier | Cap per chunk | Check areas | Gate |
+|---|---|---|---|---|---|---|
+| `impact` | Blast radius of changed symbols | `impact.json`, CODEOWNERS | standard | 4 | `CR-IMP-*` | probe: tree-sitter (LSP optional) |
+| `dataflow` | Controllability of engine-proven paths | Semgrep taint records | strong | 4 | `CR-TNT-*` | probe: `semgrep` |
+| `mutation_gap` | Which survivors matter and why no test failed | `mutation.json`, affected tests | standard | 3 | `CR-MUT-*` | probe: tester + §11.3 sandbox |
+| `unsafe_auditor` | `unsafe` invariants, `Send/Sync`, lock cycles | `unsafe.json`, `lock-graph.json` | strong | 4 | `CR-UNS-*`, `CR-CON-005` | Rust; steps 1–2 elsewhere |
+| `intent` | Promises versus diff | `intent-checklist.json`, hunks, `impact.json` | strong | 4 | `CR-INT-*` | always (gather output) |
+| `ensemble verifier` | k adversarial disproofs of one near-blocker candidate | per §18.8 | standard; strong for `blocker` | 1 | n/a | near-block condition |
+
+Every new check ships `failing.diff`, `passing.diff`, `expected.json`, `PROVENANCE.md`, and a per-language fixture or an `UNPORTED` ledger entry — AGENTS rule 9 and `tests/test_language_coverage.py` apply unchanged. Advanced checks are declared `advanced: true` in the catalog (§6.2, additive optional field), so `--check` validates their fixtures without running any detector or probe.
+
+### 18.13 Schema Additions (Finding 1.1)
+
+One additive optional object; no existing field changes meaning, so finding-1.0 consumers are unaffected (§5.7 compatibility):
+
+```yaml
+analysis:
+  type: object
+  additionalProperties: false
+  required: [layer, tool]
+  properties:
+    layer:   {enum: [impact, dataflow, mutation, unsafe, api, architecture, intent, ensemble]}
+    tool:    {type: string, pattern: "^(?!missing$)"}   # probed binary, or "model" for LLM-only; never "missing"
+    degraded: {type: boolean, default: false}
+    detail:  {type: object}    # layer evidence: callers[], taint_path[], survived[], votes[], violated_promise
+```
+
+`analysis.tool: "missing"` is schema-invalid (the pattern rejects it in both the shipped subset validator and `jsonschema`), which mechanically enforces the probe-and-degrade contract: a finding cannot exist if its layer's tool was absent, unless `degraded: true` marks it as a fallback with a lowered ceiling. `layer` and `tool` are required whenever `analysis` is present; the object itself stays optional, so v0.1 findings are untouched.
+
+### 18.14 Evaluation of the Tier
+
+Each layer gets an on/off **ablation** against the §12 corpus, reported per layer: precision, act-on rate, wall-time delta, and tokens. Activation is evidence-gated, not aspirational — a layer stays default-`off` until its ablation clears. HYPOTHESIS targets, all validate against baseline in §12:
+
+| Layer | Target |
+|---|---|
+| `CR-INT-001/002` | acceptance ≥ 0.60; zero findings from `unverifiable` statuses |
+| `CR-MUT-001` | acceptance ≥ 0.50; equivalent-mutant false positives ≤ 0.10 of survivors reported |
+| `CR-IMP-*` | ≥ 0.70 of reported call sites confirmed relevant by maintainers ("why is this relevant" pushback ≤ 0.15) |
+| `CR-UNS-*` | ≥ 0.80 acceptance; zero `CR-UNS-002` without a quoted field list |
+| Ensemble (§18.8) | blocker FP ≤ 0.05; ablation regresses blocker precision ≥ 10 points |
+| Tier as a whole | ≤ 35% wall-time and ≤ 50% token overhead; ≥ 1 act-on finding per 20 PRs |
+
+### 18.15 Limits
+
+- **Not sound, and says so.** k-hop reachability is bounded, taint over- and under-approximates, mutation is sampled. Every layer states its blind spots and every count that hit a limit reads "≥" in the report.
+- **Not a security audit, license audit, or architecture governance.** §18 reports evidence and defers verdicts to the Security Review skill (§2.3), licensing tooling, and the human design reviewer (§2.4).
+- **Not cheap by default and never implicitly expensive.** Every layer is opt-in per repo, budget-bounded, and metered in the report footer; `--advanced off` is a byte-exact undo.
+- **Not an executor, with one exception.** The mutation tester is the only §18 component that runs project code, and only under `tooling.execute_project_code` plus the §11.3 sandbox (§18.3); with either missing, the layer is off, not degraded. Language servers and API extractors run as tools under §5.4 policy, reading the repo, never executing it.

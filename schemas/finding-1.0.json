@@ -7,7 +7,7 @@
   "required": ["finding_id", "check_id", "title", "severity", "confidence", "dimension", "location", "code_quote", "explanation", "trigger_scenario", "impact", "suggested_fix", "convention_citation", "verifier", "detected_by", "created_at", "fingerprint"],
   "properties": {
     "finding_id": {"type": "string", "pattern": "^F-[0-9a-f]{12}$", "description": "F- plus the first 12 hex characters of the fingerprint digest."},
-    "check_id": {"type": "string", "pattern": "^CR-(COR|BND|CON|RES|ERR|PRF|API|TST|CMP|MNT|DOC|SEC)-[0-9]{3}$"},
+    "check_id": {"type": "string", "pattern": "^CR-(COR|BND|CON|RES|ERR|PRF|API|TST|CMP|MNT|DOC|SEC|IMP|TNT|MUT|UNS|INT|ARC)-[0-9]{3}$"},
     "title": {"type": "string", "minLength": 8, "maxLength": 120},
     "severity": {"type": "string", "enum": ["blocker", "major", "minor", "nit"]},
     "confidence": {"type": "number", "minimum": 0.0, "maximum": 1.0},
@@ -59,13 +59,25 @@
         "evidence": {"type": "string", "enum": ["reproduction", "compiler", "test", "invariant", "context"], "description": "What the verifier actually did. Strength must match: reproduction or compiler → 1.00, test or invariant → 0.85, context → 0.70 (§4.4)."}
       }
     },
-    "detected_by": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "enum": ["correctness", "error_concurrency", "api_compat", "test_adequacy", "convention", "docs", "history", "tool", "deterministic"]}},
+    "detected_by": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "enum": ["correctness", "error_concurrency", "api_compat", "test_adequacy", "convention", "docs", "history", "tool", "deterministic", "impact", "dataflow", "mutation_gap", "unsafe_auditor", "intent"]}, "description": "Advanced reviewers (§18.12) appear only in finding-1.1 runs; v0.1 values are unchanged."},
     "created_at": {"type": "string", "format": "date-time"},
     "fingerprint": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
     "blocking": {"type": "boolean", "default": false, "description": "Derived by score.py: severity is blocker and confidence ≥ severity.confidence.block_at. Gates CI (§10.4); the verdict only needs a displayed blocker."},
     "reopened": {"type": "boolean", "default": false},
     "displayed": {"type": "boolean", "default": true},
     "anchor": {"type": "string", "description": "tree-sitter symbol id of the enclosing definition, or file-root. Consumed by fingerprints; not displayed."},
+    "analysis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["layer", "tool"],
+      "description": "Advanced-tier provenance (finding-1.1, §18.13). Additive: v0.1 consumers ignore it and no field above changes meaning.",
+      "properties": {
+        "layer": {"type": "string", "enum": ["impact", "dataflow", "mutation", "unsafe", "api", "architecture", "intent", "ensemble"]},
+        "tool": {"type": "string", "minLength": 1, "pattern": "^(?!missing$)", "description": "Probed binary, or \"model\" for LLM-only. \"missing\" is schema-invalid: a finding cannot claim a layer whose tool was absent unless degraded marks the fallback (§18.13)."},
+        "degraded": {"type": "boolean", "default": false},
+        "detail": {"type": "object", "description": "Layer evidence: callers[], taint_path[], survived[], votes[], violated_promise (§18.13)."}
+      }
+    },
     "effort": {"type": "string", "enum": ["S", "M", "L"], "description": "Audit-mode effort estimate."}
   }
 }

@@ -4,6 +4,28 @@ Skill and check-pack versions are tracked separately. Semver applies to each.
 
 ## Unreleased
 
+- **Advanced-tier contract (plan §18, v1.5 preview).** Config accepts the
+  `advanced.*` block: tier gate plus per-layer `off | auto | on` with the
+  §18.11 budgets (`impact.max_hops/max_nodes/lsp_warmup_seconds`,
+  `mutation.max_mutants/max_minutes`, `ensemble.k/near_block_band`,
+  `architecture.max_new_transitive/allowed_licenses`, `intent.max_promises`).
+  `check-1.0` admits the advanced areas `CR-IMP/TNT/MUT/UNS/INT/ARC-*` and the
+  additive `advanced: true` catalog flag; `finding-1.0` gains the optional
+  `analysis` object whose `tool` rejects `"missing"`, enforcing
+  probe-and-degrade mechanically (§18.13). No layer executes yet and no
+  default behavior changes; `advanced.enabled: off` is a byte-exact undo.
+  Suite: `tests/test_advanced_tier.py` (13 tests).
+
+- **GitLab MR targets (§13.2 two-platform parity).** `review --mr <iid|url>` resolves
+  the MR through `glab api` (project and host parsed from the `origin` remote URL),
+  fetches the head read-only when missing, and diffs locally from the API's `diff_refs`
+  SHAs, mirroring the GitHub PR path. `post` builds MR discussions — one summary plus
+  one positioned comment per in-diff finding, file-level comments otherwise — with the
+  same dry-run default, blocker checkpoint, and `posted.json` fingerprint ledger as the
+  GitHub path. `--target <url>` now recognizes `/merge_requests/<n>` URLs. Failure code
+  is `mr_metadata_unavailable` when the remote is not GitLab or `glab` is unavailable.
+  Suite: `tests/test_gitlab.py` (13 tests).
+
 - `CR-PRF-001` now detects per-iteration queries in Go, Rust, and TypeScript as
   well as Python. Brace languages locate a loop header in the full file and bound
   its body with brace counting before treating a query call as N+1; in-memory
