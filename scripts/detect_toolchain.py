@@ -199,6 +199,7 @@ def detect_toolchain(
                     "version": version,
                     "available": available,
                     "command": command,
+                    "declared": bool(not configured.get(kind) and declared.get(kind)),
                     "manifest_root": root,
                 }
             )
@@ -212,6 +213,7 @@ def detect_toolchain(
                     "version": version,
                     "available": available,
                     "command": configured.get("test") or declared.get("test") or defaults.get("test"),
+                    "declared": bool(not configured.get("test") and declared.get("test")),
                     "manifest_root": root,
                 }
             )

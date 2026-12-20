@@ -536,7 +536,7 @@ def _history(repo: Path, base_sha: str, files: list[dict[str, Any]]) -> dict[str
             repo,
             timeout=60,
         )
-        parts = log.stdout.strip().split("\x00") if log.returncode == 0 else []
+        last_parts = log.stdout.strip().split("\x00") if log.returncode == 0 else []
         fix = git(
             [
                 "log",
@@ -555,20 +555,20 @@ def _history(repo: Path, base_sha: str, files: list[dict[str, Any]]) -> dict[str
             for line in fix.stdout.strip().split("\n"):
                 if not line.strip():
                     continue
-                parts = line.split("\x00")
+                fix_parts = line.split("\x00")
                 fixes.append(
                     {
-                        "sha": parts[0] if parts else "",
-                        "date": parts[1] if len(parts) > 1 else "",
-                        "subject": parts[2] if len(parts) > 2 else "",
+                        "sha": fix_parts[0] if fix_parts else "",
+                        "date": fix_parts[1] if len(fix_parts) > 1 else "",
+                        "subject": fix_parts[2] if len(fix_parts) > 2 else "",
                     }
                 )
         out["files"][path] = {
-            "last_author": parts[0] if len(parts) > 0 else "",
-            "last_change": parts[1] if len(parts) > 1 else "",
-            "last_subject": parts[2] if len(parts) > 2 else "",
+            "last_author": last_parts[0] if len(last_parts) > 0 else "",
+            "last_change": last_parts[1] if len(last_parts) > 1 else "",
+            "last_subject": last_parts[2] if len(last_parts) > 2 else "",
             "fix_commits": fixes,
-            "blame_available": parts != [],
+            "blame_available": log.returncode == 0 and bool(log.stdout.strip()),
         }
         out["fix_commits"][path] = fixes
     return out

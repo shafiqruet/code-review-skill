@@ -22,6 +22,7 @@ from common import (
     SKILL_ROOT,
     ReviewError,
     collapse_ws,
+    ensure_within,
     git,
     read_json,
     read_yaml,
@@ -210,6 +211,11 @@ def verify_verifier_strength(finding: dict[str, Any]) -> list[str]:
         "context": 0.70,
     }
     if evidence is None:
+        if float(strength) > 0.70:
+            return [
+                "verifier.strength above 0.70 requires an evidence field "
+                "(reproduction, compiler, test, invariant, or context)"
+            ]
         return []
     if evidence not in expected:
         return [f"unknown verifier evidence {evidence!r}"]
@@ -239,7 +245,10 @@ def read_side(
             content = _file_at(repo, commit_sha, path)
             if content is not None:
                 return content
-        disk = Path(repo) / path
+        try:
+            disk = ensure_within(path, repo)
+        except ReviewError:
+            return None
         return disk.read_text(encoding="utf-8") if disk.exists() else None
     return _file_at(repo, commit_sha, path)
 
@@ -299,8 +308,11 @@ def validate_convention_citation(
     if base_sha:
         content = _file_at(repo, base_sha, path)
     if content is None:
-        disk = Path(repo) / path
-        content = disk.read_text(encoding="utf-8") if disk.exists() else None
+        try:
+            disk = ensure_within(path, repo)
+        except ReviewError:
+            disk = None
+        content = disk.read_text(encoding="utf-8") if disk and disk.exists() else None
     if content is None:
         return [f"convention file unreadable: {path}"]
     lines = content.replace("\r\n", "\n").replace("\r", "\n").split("\n")

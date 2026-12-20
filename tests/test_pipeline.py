@@ -12,6 +12,85 @@ from triage import select_reviewers, triage
 
 
 class PipelineTests(unittest.TestCase):
+    def test_semver_ordering_is_numeric(self):
+        from triage import select_reviewers
+
+        files = [{"path": "src/lib.rs", "classification": "source", "hunks": [], "added_lines": 1, "removed_lines": 0}]
+        self.assertIn("history", select_reviewers(files, {}, {"reviewers": {}, "focus": []}, {}, "high", version="10.0.0"))
+        self.assertIn("history", select_reviewers(files, {}, {"reviewers": {}, "focus": []}, {}, "high", version="2.0.0"))
+        self.assertNotIn("history", select_reviewers(files, {}, {"reviewers": {}, "focus": []}, {}, "high", version="1.10.0"))
+
+    def test_review_honours_output_dir(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory) / "repo"
+            repo.mkdir()
+            shas = make_branch_repo(repo, "pub fn value() -> u32 { 1 }\n", "pub fn value() -> u32 { 1 }\n")
+            output = Path(directory) / "custom-runs"
+            code = main(
+                [
+                    "review",
+                    "--repo",
+                    str(repo),
+                    "--commit-range",
+                    f"{shas['base']}..{shas['base']}",
+                    "--output-dir",
+                    str(output),
+                    "--allow-dirty",
+                ]
+            )
+            self.assertEqual(3, code)
+            self.assertTrue(list(output.glob("*/report.json")))
+
+    def test_review_prompts_include_fenced_tool_and_detector_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory) / "repo"
+            repo.mkdir()
+            shas = make_branch_repo(
+                repo,
+                "pub fn value() -> u32 { 1 }\n",
+                "pub fn value() -> u32 { 1 }\n\npub fn double() -> u32 { 2 }\n",
+            )
+            output = Path(directory) / "runs"
+            code = main(
+                [
+                    "review",
+                    "--repo",
+                    str(repo),
+                    "--base",
+                    shas["base"],
+                    "--head",
+                    shas["head"],
+                    "--output-dir",
+                    str(output),
+                    "--allow-dirty",
+                ]
+            )
+            self.assertEqual(0, code)
+            prompts = list(output.glob("*/prompts/*.md"))
+            self.assertTrue(prompts)
+            text = "\n".join(path.read_text(encoding="utf-8") for path in prompts)
+            self.assertIn('<untrusted id="detectors-', text)
+            self.assertIn("CR-TST-001", text)
+
+    def test_history_uses_file_commit_not_fix_commit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            sha = make_branch_repo(repo, "pub fn value() -> u32 { 1 }\n", "pub fn value() -> u32 { 2 }\n")
+            import subprocess
+
+            subprocess.run(["git", "config", "user.name", "Alice"], cwd=repo, check=True)
+            subprocess.run(["git", "config", "user.email", "alice@example.com"], cwd=repo, check=True)
+            (repo / "src" / "lib.rs").write_text("pub fn value() -> u32 { 3 }\n", encoding="utf-8")
+            subprocess.run(["git", "commit", "-qam", "fix: older fix"], cwd=repo, check=True)
+            fix_sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+            subprocess.run(["git", "config", "user.name", "Bob"], cwd=repo, check=True)
+            (repo / "src" / "lib.rs").write_text("pub fn value() -> u32 { 4 }\n", encoding="utf-8")
+            subprocess.run(["git", "commit", "-qam", "feat: newer change"], cwd=repo, check=True)
+            from collect import _history
+
+            history = _history(repo, fix_sha, [{"path": "src/lib.rs"}])
+            self.assertEqual("Alice", history["files"]["src/lib.rs"]["last_author"])
+
     def test_gather_parses_diff_conventions_and_eligibility(self):
         with tempfile.TemporaryDirectory() as directory:
             repo = Path(directory)

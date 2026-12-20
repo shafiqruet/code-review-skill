@@ -282,7 +282,9 @@ def glob_match(pattern: str, path: str) -> bool:
     """
     import fnmatch
 
-    path = path.replace("\\", "/").lstrip("./")
+    path = path.replace("\\", "/")
+    while path.startswith("./"):
+        path = path[2:]
     pattern = pattern.replace("\\", "/")
     if pattern.startswith("!"):
         return False
@@ -298,7 +300,16 @@ def glob_match(pattern: str, path: str) -> bool:
 
 
 def path_matches_any(path: str, patterns: Iterable[str]) -> bool:
-    return any(glob_match(pattern, path) for pattern in patterns)
+    """Match ordered include/exclude patterns; a matching ``!`` pattern vetoes."""
+    matched = False
+    for pattern in patterns:
+        if str(pattern).startswith("!"):
+            if glob_match(str(pattern)[1:], path):
+                matched = False
+            continue
+        if glob_match(str(pattern), path):
+            matched = True
+    return matched
 
 
 # One definition of "this path is a test", shared by triage, scoring, and the

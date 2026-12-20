@@ -52,6 +52,20 @@ class AuditTests(unittest.TestCase):
         self.assertIn("# Codebase audit", markdown)
         self.assertIn("## Improvement roadmap", markdown)
 
+    def test_hotspot_scoring_does_not_shell_out_per_file(self):
+        from unittest import mock
+
+        inv = inventory(self.repo)
+        with mock.patch("audit.run", side_effect=AssertionError("rg subprocess used")):
+            ranked = hotspot_scores(self.repo, inv)
+        self.assertEqual(2, len(ranked))
+
+    def test_invalid_time_budget_is_rejected_by_cli(self):
+        from pipeline import main
+
+        code = main(["audit", "--repo", str(self.repo), "--time", "soon"])
+        self.assertEqual(2, code)
+
     def test_budget_hit_is_reported(self):
         result = run_audit(self.repo, default_config(), limit=1)
         self.assertTrue(result["budget_hit"])

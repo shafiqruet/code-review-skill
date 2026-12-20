@@ -172,7 +172,15 @@ def apply_state(
     return kept, suppressed
 
 
-def update_state(state: dict[str, Any], findings: list[dict[str, Any]], run_id: str, manifest: dict[str, Any], status: str = "completed") -> dict[str, Any]:
+def update_state(
+    state: dict[str, Any],
+    findings: list[dict[str, Any]],
+    run_id: str,
+    manifest: dict[str, Any],
+    status: str = "completed",
+    partial: bool = False,
+    reviewed_paths: set[str] | None = None,
+) -> dict[str, Any]:
     from common import now_utc
 
     at = now_utc()
@@ -194,6 +202,8 @@ def update_state(state: dict[str, Any], findings: list[dict[str, Any]], run_id: 
             fingerprint not in current
             and entry.get("outcome") == "confirmed"
             and entry.get("last_run_id") != run_id
+            and not partial
+            and (reviewed_paths is None or entry.get("path") in reviewed_paths)
         ):
             entry["outcome"] = "fixed"
             entry["fixed_at"] = at

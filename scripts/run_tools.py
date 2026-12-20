@@ -49,6 +49,8 @@ def _tool_status(entry: dict[str, Any], allow_exec: bool) -> tuple[bool, str]:
     command = entry.get("command") or ""
     if not command:
         return False, "unavailable"
+    if entry.get("declared") and not allow_exec:
+        return False, "unavailable"
     if kind == "test" and not allow_exec:
         return False, "unavailable"
     if name in EXECUTING_TOOLS and not allow_exec:

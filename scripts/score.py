@@ -19,7 +19,7 @@ from common import (
 from dedupe import apply_state, ensure_fingerprint, merge_verified
 from parse_diff import line_is_changed
 from run_tools import tool_corroboration
-from validate import validate_finding, validate_named
+from validate import read_side, validate_finding, validate_named
 
 WEIGHTS = {"E": 0.35, "T": 0.30, "H": 0.10, "L": 0.25}
 DATA_LOSS_RE = re.compile(
@@ -60,9 +60,12 @@ def history_prior(candidate: dict[str, Any], history: dict[str, Any]) -> float:
     for fix in fixes:
         try:
             when = datetime.fromisoformat(str(fix.get("date", "")).replace("Z", "+00:00"))
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=timezone.utc)
+            age_days = (datetime.now(timezone.utc) - when).days
         except Exception:  # noqa: BLE001 - an undated fix is still history, but not recent
             continue
-        if (datetime.now(timezone.utc) - when).days <= 90:
+        if age_days <= 90:
             return 1.0
     return 0.50
 
@@ -98,7 +101,24 @@ def adjust_severity(candidate: dict[str, Any], catalog_entry: dict[str, Any] | N
     return severity
 
 
-def validate_suggestion(finding: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
+def _patch_matches_content(content: str, hunk_lines: list[str], old_start: int) -> bool:
+    content_lines = content.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    index = old_start - 1
+    for line in hunk_lines:
+        if line.startswith("\\"):
+            continue
+        if line.startswith((" ", "-")):
+            if index < 0 or index >= len(content_lines):
+                return False
+            if content_lines[index].rstrip("\r") != line[1:].rstrip("\r"):
+                return False
+            index += 1
+    return True
+
+
+def validate_suggestion(
+    finding: dict[str, Any], content: str | None = None
+) -> tuple[dict[str, Any], str | None]:
     suggestion = finding.get("suggested_fix") or {}
     patch = suggestion.get("patch")
     if patch is None:
@@ -111,9 +131,26 @@ def validate_suggestion(finding: dict[str, Any]) -> tuple[dict[str, Any], str | 
     if sum(1 for line in lines if line.startswith("@@")) != 1:
         suggestion["patch"] = None
         return finding, "patch must contain exactly one hunk"
-    if not any(file in line for line in lines if line.startswith(("--- ", "+++ "))):
+    if not any(line == f"--- a/{file}" for line in lines) or not any(line == f"+++ b/{file}" for line in lines):
         suggestion["patch"] = None
         return finding, "patch headers must name location.file"
+    hunk = next(line for line in lines if line.startswith("@@"))
+    hunk_match = re.match(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", hunk)
+    if not hunk_match:
+        suggestion["patch"] = None
+        return finding, "patch hunk header is malformed"
+    old_start = int(hunk_match.group(1))
+    new_start = int(hunk_match.group(3))
+    new_count = int(hunk_match.group(4) or "1")
+    line_start = int(finding.get("location", {}).get("line_start", 0) or 0)
+    if line_start and not (new_start <= line_start <= new_start + max(new_count - 1, 0)):
+        suggestion["patch"] = None
+        return finding, "patch hunk does not cover the cited line"
+    if content is not None:
+        hunk_index = lines.index(hunk)
+        if not _patch_matches_content(content, lines[hunk_index + 1 :], old_start):
+            suggestion["patch"] = None
+            return finding, "patch context does not match the cited file"
     changed = sum(1 for line in lines if line.startswith(("+", "-")) and not line.startswith(("+++", "---")))
     if changed > 40:
         suggestion["patch"] = None
@@ -158,7 +195,15 @@ def candidate_to_finding(
     confident = clamp01(rho * raw)
     finding["confidence"] = round(confident, 4)
     finding["_score_parts"] = {"E": E, "T": T, "H": H, "L": L, "rho": rho, "raw": raw}
-    finding, suggestion_error = validate_suggestion(finding)
+    location = finding.get("location", {})
+    content = read_side(
+        context.get("repo", "."),
+        location.get("file", ""),
+        location.get("side", "RIGHT"),
+        location.get("commit_sha", ""),
+        staged=bool(context.get("staged", False)),
+    )
+    finding, suggestion_error = validate_suggestion(finding, content=content)
     if suggestion_error:
         finding["_suggestion_error"] = suggestion_error
     block_threshold = context["config"]["severity"]["confidence"]["block_at"]
@@ -278,6 +323,14 @@ def score_candidates(
                     "check_id": check_id,
                     "reason": "unknown_check",
                     "notes": "dimension does not match the catalog record",
+                }
+            )
+            errors.append(
+                {
+                    "phase": "review",
+                    "code": "schema_invalid",
+                    "message": f"check {check_id} dimension {candidate.get('dimension')!r} does not match catalog dimension {catalog_entry.get('dimension')!r}",
+                    "retryable": False,
                 }
             )
             continue
@@ -417,13 +470,16 @@ def score_candidates(
                 }
             )
             continue
-        if finding["confidence"] < context.get("confidence_floor", config["severity"]["confidence"]["report_at"]):
+        confidence_floor = context.get(
+            "confidence_floor", config["severity"]["confidence"]["report_at"]
+        )
+        if finding["confidence"] < confidence_floor:
             suppressed.append(
                 {
                     "fingerprint": finding["fingerprint"],
                     "check_id": finding["check_id"],
                     "reason": "below_threshold",
-                    "notes": f"confidence {finding['confidence']} is below {context.get('confidence_floor')}",
+                    "notes": f"confidence {finding['confidence']} is below {confidence_floor}",
                 }
             )
             continue

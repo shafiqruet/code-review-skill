@@ -165,6 +165,26 @@ class GitLabTargetTests(unittest.TestCase):
         self.assertEqual("mr_metadata_unavailable", ctx.exception.code)
 
 
+class GitLabTargetReportTests(unittest.TestCase):
+    def test_mr_target_keeps_mr_number_in_report(self):
+        from render_report import build_report
+        from support import make_report
+
+        _report, manifest, triage = make_report()
+        resolved = {"kind": "mr", "base_sha": "1" * 40, "head_sha": "2" * 40, "meta": {"mr": 7}}
+        report = build_report(
+            manifest,
+            resolved,
+            {"verdict": "eligible", "reasons": []},
+            triage,
+            {"findings": [], "suppressed": [], "errors": []},
+            {"tools": [], "tests": {"ran": False}},
+            [],
+        )
+        self.assertEqual(7, report["target"]["mr"])
+        self.assertIsNone(report["target"]["pr"])
+
+
 class GitLabPostTests(unittest.TestCase):
     def _report(self) -> dict:
         # Reuse the deterministic fixture report; posting only needs the shape.
@@ -188,6 +208,19 @@ class GitLabPostTests(unittest.TestCase):
         self.assertIn("new_line", position)
         self.assertIn("fingerprint", discussion["body"])
 
+    def test_left_finding_uses_left_changed_lines(self):
+        report = self._report()
+        report["findings"][0]["location"]["side"] = "LEFT"
+        report["findings"][0]["location"]["line_start"] = 4
+        report["findings"][0]["location"]["line_end"] = 4
+        nested = {"RIGHT": {"src/lib.rs": {3}}, "LEFT": {"src/lib.rs": set()}}
+        payload = posting.gitlab_payload(report, changed_lines=nested)
+        self.assertIsNone(payload["discussions"][0].get("position"))
+        nested["LEFT"]["src/lib.rs"] = {4}
+        payload = posting.gitlab_payload(report, changed_lines=nested)
+        self.assertEqual(4, payload["discussions"][0]["position"]["old_line"])
+        self.assertNotIn("new_line", payload["discussions"][0]["position"])
+
     def test_out_of_diff_finding_posts_file_level(self):
         payload = posting.gitlab_payload(self._report(), changed_lines={})
         position = payload["discussions"][0].get("position")
@@ -205,6 +238,24 @@ class GitLabPostTests(unittest.TestCase):
             self.assertFalse(result["posted"])
             self.assertIn("dry-run", result["reason"])
             run_mock.assert_not_called()
+
+    def test_replying_does_not_repost_summary_when_only_new_finding_appears(self):
+        report = self._report()
+        with tempfile.TemporaryDirectory() as directory:
+            tmp = Path(directory)
+            init_repo(tmp)
+            git(tmp, "remote", "add", "origin", SSH_REMOTE)
+            bodies = []
+
+            def fake_run(args, **kwargs):
+                bodies.append(json.loads(kwargs.get("input_text") or "{}"))
+                return mock.Mock(returncode=0, stdout=json.dumps({"id": "abc123"}), stderr="")
+
+            with mock.patch.object(posting, "run", side_effect=fake_run):
+                posting.post_review(report, tmp, tmp / "run", changed_lines={"src/lib.rs": {3}}, dry_run=False)
+                posting.post_review(report, tmp, tmp / "run", changed_lines={"src/lib.rs": {3}}, dry_run=False)
+            summary_posts = [body for body in bodies if body.get("body") == posting.review_body(report)]
+            self.assertEqual(1, len(summary_posts))
 
     def test_post_review_gitlab_posts_discussions(self):
         report = self._report()

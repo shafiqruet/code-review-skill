@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import time
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
@@ -93,9 +94,30 @@ def _normalize(values: dict[str, float]) -> dict[str, float]:
     return {key: min(1.0, value / p95) for key, value in values.items()}
 
 
-def hotspot_scores(repo: str | Path, inv: dict[str, Any]) -> list[dict[str, Any]]:
+def parse_budget_minutes(value: str) -> float:
+    """Parse a duration like ``90m``, ``2h`` or ``30s`` into minutes."""
+    match = re.fullmatch(r"\s*(\d+)\s*([smh])\s*", str(value))
+    if not match:
+        raise ValueError(f"invalid time budget {value!r}; use e.g. 90m, 2h, or 30s")
+    amount = int(match.group(1))
+    unit = match.group(2)
+    return amount / 60.0 if unit == "s" else amount * 60.0 if unit == "h" else float(amount)
+
+
+def hotspot_scores(
+    repo: str | Path,
+    inv: dict[str, Any],
+    time_budget_minutes: float | None = None,
+) -> list[dict[str, Any]]:
     repo = Path(repo)
     source = [item for item in inv["files"] if item["source"]]
+    deadline = time.monotonic() + time_budget_minutes * 60.0 if time_budget_minutes else None
+    texts: dict[str, str] = {}
+    for item in inv["files"]:
+        try:
+            texts[item["path"]] = (repo / item["path"]).read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            texts[item["path"]] = ""
     churn: dict[str, float] = {}
     bugs: dict[str, float] = {}
     fan_in: dict[str, float] = {}
@@ -103,6 +125,8 @@ def hotspot_scores(repo: str | Path, inv: dict[str, Any]) -> list[dict[str, Any]
     complexity: dict[str, float] = {}
     for item in source:
         path = item["path"]
+        if deadline is not None and churn and time.monotonic() >= deadline:
+            break
         log = git(["log", "--format=%H", "--since=180.days", "--", path], repo, timeout=60)
         churn[path] = float(len([line for line in log.stdout.split("\n") if line.strip()]))
         fix = git(
@@ -112,8 +136,11 @@ def hotspot_scores(repo: str | Path, inv: dict[str, Any]) -> list[dict[str, Any]
         complexity[path] = float(item.get("complexity", 0))
         stem = Path(path).stem
         if stem and len(stem) > 2:
-            match = run(["rg", "-l", "--fixed-strings", stem, str(repo)], cwd=repo, timeout=30)
-            references = [line for line in match.stdout.split("\n") if line.strip() and line != path]
+            references = [
+                other
+                for other, text in texts.items()
+                if other != path and stem in text
+            ]
         else:
             references = []
         fan_in[path] = float(min(50, len(references)))
@@ -372,10 +399,13 @@ def run_audit(
     config: dict[str, Any],
     output_root: str | Path | None = None,
     limit: int = 120,
+    time_budget_minutes: float | None = None,
 ) -> dict[str, Any]:
     repo = Path(repo).resolve()
     inv = inventory(repo)
-    ranked = hotspot_scores(repo, inv)
+    if time_budget_minutes is None:
+        time_budget_minutes = float(config.get("budget", {}).get("max_audit_minutes", 90))
+    ranked = hotspot_scores(repo, inv, time_budget_minutes=time_budget_minutes)
     budget_hit = len(ranked) > limit
     hotspots = select_hotspots(ranked, limit)
     run_id = run_id_for(git(["rev-parse", "HEAD"], repo).stdout.strip() or "0" * 40)

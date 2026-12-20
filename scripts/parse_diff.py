@@ -377,8 +377,6 @@ def annotate_symbols(
             hunk["symbol"] = anchor
             hunk["anchor"] = anchor
             hunk["symbol_start"] = int(start)
-            # Enclosing function context: scan forward to a plausible end.
-            hunk["context_end"] = hunk.get("context_start", hunk.get("symbol_start", 1))
         record["head_content_available"] = head_content is not None
         record["base_content_available"] = base_content is not None
     return files
@@ -393,6 +391,10 @@ def changed_ranges(files: list[dict[str, Any]], side: str = "RIGHT") -> dict[str
     ranges: dict[str, list[tuple[int, int]]] = {}
     for record in files:
         path = record.get("path", "")
+        if side == "LEFT":
+            path = record.get("old_path") or path
+        elif side == "RIGHT":
+            path = record.get("new_path") or path
         numbers: list[int] = []
         for hunk in record.get("hunks", []):
             for line in hunk.get("lines", []):

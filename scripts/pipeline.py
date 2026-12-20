@@ -23,8 +23,9 @@ from typing import Any
 # so every module can be run directly for debugging.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from common import (  # noqa: E402
+from common import (
     CHECKS_DIR,
+    ensure_within,  # noqa: E402
     ReviewError,
     append_jsonl,
     git,
@@ -86,6 +87,13 @@ def _catalog(config: dict[str, Any] | None = None) -> tuple[dict[str, Any], list
         checks = [entry for entry in checks if entry.get("id") not in disabled]
     raw["checks"] = checks
     return raw, checks
+
+
+def _changed_lines_by_side(files: list[dict[str, Any]]) -> dict[str, dict[str, set[int]]]:
+    return {
+        "RIGHT": changed_line_numbers(files, "RIGHT"),
+        "LEFT": changed_line_numbers(files, "LEFT"),
+    }
 
 
 def _target_from_args(args: argparse.Namespace, config: dict[str, Any]) -> dict[str, Any]:
@@ -206,7 +214,7 @@ def _prepare_candidates(
             try:
                 path = location.get("file", "")
                 proc = git(["show", f"{location.get('commit_sha')}:{path}"], repo, timeout=30)
-                content = proc.stdout if proc.returncode == 0 else (repo / path).read_text(encoding="utf-8")
+                content = proc.stdout if proc.returncode == 0 else ensure_within(path, repo).read_text(encoding="utf-8")
                 anchor_value, _start = symbol_anchor(content, int(location.get("line_start", 1)))
                 candidate["anchor"] = anchor_value
             except Exception:  # noqa: BLE001 - an approximate anchor is not evidence
@@ -593,7 +601,15 @@ def _finish(
         if item.get("reason") in {"below_threshold", "needs_context", "refuted"}:
             append_jsonl(run_dir / "dropped.jsonl", item)
     _write_coverage(run_dir, gathered["files"], tool_result, triage_value)
-    state = update_state(state, scored["findings"], manifest["run_id"], manifest, status="completed")
+    state = update_state(
+        state,
+        scored["findings"],
+        manifest["run_id"],
+        manifest,
+        status="completed",
+        partial=partial,
+        reviewed_paths=set(report["files"]["reviewed"]),
+    )
     save_state(repo, config, state)
     if explain:
         sys.stderr.write(
@@ -615,7 +631,13 @@ def cmd_review(args: argparse.Namespace) -> int:
     if getattr(args, "format", None):
         config["output"]["formats"] = [item.strip() for item in args.format.split(",") if item.strip()]
     target = _target_from_args(args, config)
-    gathered = gather(repo, config, target=target, allow_dirty=args.allow_dirty)
+    gathered = gather(
+        repo,
+        config,
+        target=target,
+        allow_dirty=args.allow_dirty,
+        output_root=args.output_dir,
+    )
     run_dir = Path(gathered["run_dir"])
     eligibility = gathered["eligibility"]
     catalog_value, catalog_list = _catalog(config)
@@ -669,6 +691,11 @@ def cmd_review(args: argparse.Namespace) -> int:
         )
         print(f"skipped: {eligibility['verdict']} ({'; '.join(eligibility['reasons'])})")
         return EXIT_SKIPPED
+    detected = _detect_candidates(repo, run_dir, gathered, manifest, catalog, config)
+    if detected:
+        write_json(run_dir / "detected.json", detected)
+    gathered["tool_output"] = tool_result
+    gathered["detector_candidates"] = detected
     prompts = build_prompts(run_dir, gathered, triage_value, catalog_list, config)
     if args.candidates:
         code = _finish(
@@ -690,7 +717,7 @@ def cmd_review(args: argparse.Namespace) -> int:
                 report,
                 repo,
                 run_dir,
-                changed_lines=changed_line_numbers(files, "RIGHT"),
+                changed_lines=_changed_lines_by_side(files),
                 dry_run=True,
             )
             print(json.dumps(payload.get("payload", {}), indent=2))
@@ -736,7 +763,7 @@ def cmd_finish(args: argparse.Namespace) -> int:
             report,
             repo,
             run_dir,
-            changed_lines=changed_line_numbers(files, "RIGHT"),
+            changed_lines=_changed_lines_by_side(files),
             dry_run=True,
         )
         print(json.dumps(payload.get("payload", {}), indent=2))
@@ -751,7 +778,19 @@ def cmd_audit(args: argparse.Namespace) -> int:
     config, _raw_user = load_config(repo, args.config)
     if getattr(args, "format", None):
         config["output"]["formats"] = [item.strip() for item in args.format.split(",") if item.strip()]
-    result = run_audit(repo, config, output_root=args.output_dir, limit=args.budget_files)
+    from audit import parse_budget_minutes
+
+    try:
+        time_budget = parse_budget_minutes(args.time) if args.time else None
+    except ValueError as exc:
+        raise ReviewError("config_invalid", str(exc)) from exc
+    result = run_audit(
+        repo,
+        config,
+        output_root=args.output_dir,
+        limit=args.budget_files,
+        time_budget_minutes=time_budget,
+    )
     run_dir = Path(result["run_dir"])
     catalog_value, catalog_list = _catalog(config)
     findings: list[dict[str, Any]] = []
@@ -854,7 +893,7 @@ def cmd_post(args: argparse.Namespace) -> int:
     run_dir = output_root / args.run if not Path(args.run).is_absolute() else Path(args.run)
     report = read_json(run_dir / "report.json")
     files = read_json(run_dir / "hunks.json")
-    changed = changed_line_numbers(files, "RIGHT")
+    changed = _changed_lines_by_side(files)
     result = post_review(
         report,
         repo,
@@ -914,8 +953,12 @@ def build_parser() -> argparse.ArgumentParser:
     audit.add_argument("--root")
     audit.add_argument("--config")
     audit.add_argument("--budget-files", type=int, default=120)
-    audit.add_argument("--time", default="90m")
-    audit.add_argument("--min-severity", default="low")
+    audit.add_argument("--time", default=None, help="time budget, e.g. 90m, 2h, 30s")
+    audit.add_argument(
+        "--min-severity",
+        default="low",
+        choices=["low", "nit", "minor", "major", "blocker"],
+    )
     audit.add_argument("--format", default="markdown,json")
     audit.add_argument("--candidates")
     audit.add_argument("--output-dir")

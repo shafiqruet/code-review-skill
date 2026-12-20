@@ -25,6 +25,25 @@ index 1111111..2222222 100644
 
 
 class DiffParserTests(unittest.TestCase):
+    def test_rename_left_ranges_are_keyed_by_old_path(self):
+        from parse_diff import changed_ranges, parse_unified_diff
+
+        diff = (
+            "diff --git a/old.py b/new.py\n"
+            "similarity index 80%\n"
+            "rename from old.py\n"
+            "rename to new.py\n"
+            "--- a/old.py\n"
+            "+++ b/new.py\n"
+            "@@ -1,2 +1,2 @@\n"
+            "-x = 1\n"
+            "+x = 2\n"
+            " y = 3\n"
+        )
+        files = parse_unified_diff(diff)
+        self.assertEqual([(1, 1)], changed_ranges(files, "LEFT").get("old.py"))
+        self.assertEqual([(1, 1)], changed_ranges(files, "RIGHT").get("new.py"))
+
     def test_parses_file_and_both_hunks(self):
         files = parse_unified_diff(SAMPLE)
         self.assertEqual(1, len(files))

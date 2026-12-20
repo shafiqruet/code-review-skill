@@ -97,6 +97,14 @@ def classify_change(commits: list[dict[str, Any]], meta: dict[str, Any], files: 
     return "feature", "ambiguous"
 
 
+def _semver(value: str) -> tuple[int, ...]:
+    parts = []
+    for item in str(value).split("."):
+        digits = re.match(r"\d+", item)
+        parts.append(int(digits.group(0)) if digits else 0)
+    return tuple(parts)
+
+
 def select_reviewers(
     files: list[dict[str, Any]],
     conventions: dict[str, Any],
@@ -128,7 +136,7 @@ def select_reviewers(
             selected.append("api_compat")
         if docs_only or any(record.get("classification") == "docs" for record in files):
             selected.append("docs")
-        if risk_tier in {"high", "critical"} and version >= "2.0.0":
+        if risk_tier in {"high", "critical"} and _semver(version) >= (2, 0, 0):
             selected.append("history")
     # Focus narrows reviewers; it never widens scope.
     focus = config.get("focus") or []

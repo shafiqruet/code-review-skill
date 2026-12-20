@@ -62,7 +62,17 @@ def review_body(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def build_payload(report: dict[str, Any], changed_lines: dict[str, set[int]] | None = None) -> dict[str, Any]:
+def _is_changed_line(
+    changed_lines: dict[str, Any], path: str, side: str, line: int
+) -> bool:
+    """Accept the side-aware shape ``{"RIGHT": {path: lines}, "LEFT": ...}``
+    and the legacy flat ``{path: lines}`` shape."""
+    if "RIGHT" in changed_lines and isinstance(changed_lines.get("RIGHT"), dict):
+        return line in set(changed_lines.get(side, {}).get(path, set()))
+    return line in set(changed_lines.get(path, set()))
+
+
+def build_payload(report: dict[str, Any], changed_lines: dict[str, Any] | None = None) -> dict[str, Any]:
     changed_lines = changed_lines or {}
     comments = []
     head_sha = report["target"]["head_sha"]
@@ -72,7 +82,7 @@ def build_payload(report: dict[str, Any], changed_lines: dict[str, set[int]] | N
         location = finding["location"]
         line = location["line_start"]
         side = location["side"]
-        in_diff = line in changed_lines.get(location["file"], set())
+        in_diff = _is_changed_line(changed_lines, location["file"], side, line)
         if in_diff:
             comment = {
                 "path": location["file"],
@@ -100,7 +110,7 @@ def build_payload(report: dict[str, Any], changed_lines: dict[str, set[int]] | N
     }
 
 
-def gitlab_payload(report: dict[str, Any], changed_lines: dict[str, set[int]] | None = None) -> dict[str, Any]:
+def gitlab_payload(report: dict[str, Any], changed_lines: dict[str, Any] | None = None) -> dict[str, Any]:
     """Build GitLab MR discussions: one summary plus one per displayed finding (§9.4)."""
     changed_lines = changed_lines or {}
     target = report["target"]
@@ -112,7 +122,7 @@ def gitlab_payload(report: dict[str, Any], changed_lines: dict[str, set[int]] | 
             continue
         location = finding["location"]
         line = location["line_start"]
-        in_diff = line in changed_lines.get(location["file"], set())
+        in_diff = _is_changed_line(changed_lines, location["file"], location.get("side", "RIGHT"), line)
         body = comment_body(finding, report["run"]["skill_version"])
         position: dict[str, Any] | None = None
         if in_diff:
@@ -149,6 +159,11 @@ def _ledger_path(run_dir: str | Path) -> Path:
     return Path(run_dir) / "posted.json"
 
 
+def _summary_key(report: dict[str, Any]) -> str:
+    target = report.get("target", {})
+    return "summary:" + str(target.get("diff_hash") or report.get("run", {}).get("run_id", ""))
+
+
 def _post_gitlab(report: dict[str, Any], repo: Path, run_dir: Path, payload: dict[str, Any]) -> dict[str, Any]:
     """Post MR discussions via glab api; ledger dedupe mirrors the GitHub path."""
     from collect import gitlab_project_from_remote, remote_url
@@ -163,15 +178,19 @@ def _post_gitlab(report: dict[str, Any], repo: Path, run_dir: Path, payload: dic
     api_base = f"projects/{quote(project, safe='')}/merge_requests/{mr}/discussions"
     env = {"GITLAB_HOST": host} if host else None
     ledger = read_json(_ledger_path(run_dir)) if _ledger_path(run_dir).exists() else {}
-    already = set(ledger.keys())
+    fingerprint_markers = {key for key in ledger if key.startswith("sha256:")}
+    summary_key = _summary_key(report)
+    already_summary = summary_key in ledger
     discussions = [
-        item for item in payload["discussions"] if not any(marker in item["body"] for marker in already)
+        item
+        for item in payload["discussions"]
+        if not any(marker in item["body"] for marker in fingerprint_markers)
     ]
-    if ledger and not discussions:
-        return {"posted": False, "reason": "already posted", "payload": payload}
-    posts = [("summary", {"body": payload["summary"]})] if payload["summary"] else []
+    posts = [] if already_summary or not payload["summary"] else [("summary", {"body": payload["summary"]})]
     posts += [("finding", {"body": item["body"], **({"position": item["position"]} if item.get("position") else {})}) for item in discussions]
     if not posts:
+        if ledger and not discussions:
+            return {"posted": False, "reason": "already posted", "payload": payload}
         return {"posted": False, "reason": "nothing to post", "payload": payload}
     response_ids = []
     for _kind, body_payload in posts:
@@ -193,6 +212,10 @@ def _post_gitlab(report: dict[str, Any], repo: Path, run_dir: Path, payload: dic
         except json.JSONDecodeError:
             response = {}
         response_ids.append(response.get("id"))
+    ledger[summary_key] = {
+        "comment_id": response_ids[0] if response_ids else None,
+        "posted_at": report["run"]["finished_at"],
+    }
     for finding in report["findings"]:
         if finding.get("displayed"):
             ledger[finding["fingerprint"]] = {
@@ -208,7 +231,7 @@ def post_review(
     report: dict[str, Any],
     repo: str | Path,
     run_dir: str | Path,
-    changed_lines: dict[str, set[int]] | None = None,
+    changed_lines: dict[str, Any] | None = None,
     approve_blockers: bool = False,
     dry_run: bool = True,
 ) -> dict[str, Any]:
@@ -232,15 +255,19 @@ def post_review(
         return {"posted": False, "reason": "not a PR target", "payload": payload}
     slug = _repo_slug(repo)
     ledger = read_json(_ledger_path(run_dir)) if _ledger_path(run_dir).exists() else {}
-    already = set(ledger.keys())
+    fingerprint_markers = {key for key in ledger if key.startswith("sha256:")}
+    summary_key = _summary_key(report)
+    already_summary = summary_key in ledger
     payload["comments"] = [
         comment
         for comment in payload["comments"]
-        if not any(marker in comment["body"] for marker in already)
+        if not any(marker in comment["body"] for marker in fingerprint_markers)
     ]
-    if ledger and not payload["comments"]:
+    if already_summary:
+        payload.pop("body", None)
+    if ledger and not payload["comments"] and already_summary:
         return {"posted": False, "reason": "already posted", "payload": payload}
-    if not payload["comments"] and not payload["body"]:
+    if not payload["comments"] and not payload.get("body"):
         return {"posted": False, "reason": "nothing to post", "payload": payload}
     proc = run(
         [
@@ -266,6 +293,10 @@ def post_review(
         response = json.loads(proc.stdout)
     except json.JSONDecodeError:
         response = {}
+    ledger[summary_key] = {
+        "comment_id": response.get("id"),
+        "posted_at": report["run"]["finished_at"],
+    }
     for finding in report["findings"]:
         if finding.get("displayed"):
             ledger[finding["fingerprint"]] = {

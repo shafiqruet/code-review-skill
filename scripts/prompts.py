@@ -291,11 +291,13 @@ def render_conventions(rules: list[dict[str, Any]]) -> str:
 
 def render_intent(meta: dict[str, Any], commits: list[dict[str, Any]]) -> str:
     lines = []
-    pr = meta.get("pull_request") or {}
-    if pr.get("title"):
-        lines.append(f"PR title: {pr.get('title')}")
-    if pr.get("body"):
-        body = str(pr["body"]).strip()
+    pr = meta.get("pull_request") or meta or {}
+    title = pr.get("title") or meta.get("title")
+    body = pr.get("body") or meta.get("body")
+    if title:
+        lines.append(f"PR title: {title}")
+    if body:
+        body = str(body).strip()
         if body:
             lines.append("PR body:\n" + body[:4000])
     for commit in commits or []:
@@ -354,6 +356,10 @@ def build_prompts(
             untrusted_diff = untrusted_block(chunk_diff, "diff", nonce)[0]
             untrusted_intent = untrusted_block(render_intent(meta, commits), "intent", nonce)[0]
             untrusted_tools = untrusted_block(render_tool_evidence(chunk_tools, chunk_files), "tools", nonce)[0]
+            untrusted_conventions = untrusted_block(render_conventions(chunk_rules), "conventions", nonce)[0]
+            untrusted_detectors = untrusted_block(
+                render_detector_candidates(chunk_detectors), "detectors", nonce
+            )[0]
 
             prompt = MASTER_PROMPT.format(
                 reviewer_name=reviewer,
@@ -365,8 +371,8 @@ def build_prompts(
                 confidence_floor=triage.get("confidence_floor", config.get("severity", {}).get("confidence", {}).get("report_at", 0.6)),
                 candidate_cap=CANDIDATE_CAP.get(reviewer, 6),
                 check_catalog=json.dumps(reviewer_catalog, indent=2),
-                conventions=render_conventions(chunk_rules),
-                detector_candidates=render_detector_candidates(chunk_detectors),
+                conventions=untrusted_conventions,
+                detector_candidates=untrusted_detectors,
                 tool_evidence=untrusted_tools,
                 intent_block=untrusted_intent,
                 diff_block=untrusted_diff,

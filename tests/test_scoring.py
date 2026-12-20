@@ -58,6 +58,13 @@ def candidate(**overrides):
 
 
 class ScoreTests(unittest.TestCase):
+    def test_history_prior_tolerates_naive_fix_dates(self):
+        from score import history_prior
+
+        candidate = {"location": {"file": "src/lib.rs"}}
+        history = {"files": {"src/lib.rs": {"fix_commits": [{"date": "2025-01-01"}]}}}
+        self.assertEqual(0.5, history_prior(candidate, history))
+
     def test_worked_example_reports_at_expected_confidence(self):
         item = candidate()
         item["fingerprint"] = fingerprint(item["check_id"], "src/state.rs", "impl BrowserState::activate_tab", item["code_quote"])
@@ -188,6 +195,117 @@ class ScoreTests(unittest.TestCase):
         cleaned, error = validate_suggestion(finding)
         self.assertIsNotNone(error)
         self.assertIsNone(cleaned["suggested_fix"]["patch"])
+
+    def test_update_state_does_not_mark_fixed_on_partial_run(self):
+        from dedupe import update_state
+
+        state = {
+            "findings": {
+                "sha256:" + "a" * 64: {
+                    "finding_id": "F-aaaaaaaaaaaa",
+                    "path": "src/lib.rs",
+                    "outcome": "confirmed",
+                    "last_run_id": "prior",
+                }
+            },
+            "runs": {},
+        }
+        manifest = {"head_sha": "2" * 40, "diff_hash": "sha256:" + "b" * 64}
+        update_state(state, [], "run-1", manifest, partial=True)
+        self.assertEqual("confirmed", state["findings"]["sha256:" + "a" * 64]["outcome"])
+
+    def test_update_state_does_not_mark_unreviewed_path_fixed(self):
+        from dedupe import update_state
+
+        state = {
+            "findings": {
+                "sha256:" + "a" * 64: {
+                    "finding_id": "F-aaaaaaaaaaaa",
+                    "path": "src/other.rs",
+                    "outcome": "confirmed",
+                    "last_run_id": "prior",
+                }
+            },
+            "runs": {},
+        }
+        manifest = {"head_sha": "2" * 40, "diff_hash": "sha256:" + "b" * 64}
+        update_state(state, [], "run-1", manifest, reviewed_paths={"src/lib.rs"})
+        self.assertEqual("confirmed", state["findings"]["sha256:" + "a" * 64]["outcome"])
+        update_state(state, [], "run-2", manifest, reviewed_paths={"src/other.rs"})
+        self.assertEqual("fixed", state["findings"]["sha256:" + "a" * 64]["outcome"])
+
+    def test_suggestion_headers_must_name_exact_file(self):
+        from score import validate_suggestion
+
+        finding = {
+            "location": {"file": "src/lib.rs", "line_start": 2, "line_end": 2},
+            "suggested_fix": {
+                "summary": "Fix it.",
+                "patch": "--- a/other/lib.rs\n+++ b/other/lib.rs\n@@ -1,4 +1,4 @@\n a\n-b\n+c\n d\n e\n",
+            },
+        }
+        cleaned, error = validate_suggestion(finding)
+        self.assertEqual("patch headers must name location.file", error)
+        self.assertIsNone(cleaned["suggested_fix"]["patch"])
+
+    def test_suggestion_hunk_must_cover_cited_line(self):
+        from score import validate_suggestion
+
+        finding = {
+            "location": {"file": "src/lib.rs", "line_start": 40, "line_end": 40},
+            "suggested_fix": {
+                "summary": "Fix it.",
+                "patch": "--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1,4 +1,4 @@\n a\n-b\n+c\n d\n e\n",
+            },
+        }
+        cleaned, error = validate_suggestion(finding)
+        self.assertIn("does not cover", error or "")
+        self.assertIsNone(cleaned["suggested_fix"]["patch"])
+
+    def test_suggestion_content_must_match_context_and_removed_lines(self):
+        from score import validate_suggestion
+
+        finding = {
+            "location": {"file": "src/lib.rs", "line_start": 2, "line_end": 2},
+            "suggested_fix": {
+                "summary": "Fix it.",
+                "patch": "--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1,5 +1,5 @@\n a\n-b\n+c\n c\n d\n e\n",
+            },
+        }
+        content = "a\nb\nc\nd\ne\n"
+        _cleaned, error = validate_suggestion(finding, content=content)
+        self.assertIsNone(error)
+        _cleaned, error = validate_suggestion(finding, content="z\nb\nc\nd\ne\n")
+        self.assertIn("does not match", error or "")
+
+    def test_dimension_mismatch_is_reported_as_error(self):
+        from config import default_config
+        from score import score_candidates
+
+        item = candidate()
+        item["dimension"] = "documentation"
+        item["fingerprint"] = fingerprint("CR-COR-001", "src/state.rs", "file-root", item["code_quote"])
+        item["finding_id"] = "F-" + item["fingerprint"][7:19]
+        item["verifier"] = {"outcome": "confirmed", "strength": 0.85, "evidence": "invariant", "notes": "ok"}
+        context = {
+            "repo": ".",
+            "base_sha": "1" * 40,
+            "config": default_config(),
+            "tool_records": [],
+            "history": {},
+            "degraded_files": [],
+            "risk_by_path": {},
+            "risk_tier": "medium",
+            "confidence_floor": 0.65,
+            "state": {},
+            "duplicate_fingerprints": set(),
+            "quote_matches": {},
+            "context_read": True,
+        }
+        catalog = {"CR-COR-001": {"id": "CR-COR-001", "dimension": "correctness", "default_severity": "minor"}}
+        scored = score_candidates([item], context, catalog)
+        self.assertEqual([], scored["findings"])
+        self.assertTrue(any("dimension" in err.get("message", "") for err in scored["errors"]))
 
     def test_merge_candidates_unions_reviewers(self):
         first = candidate(detected_by=["correctness"])
