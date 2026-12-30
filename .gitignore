@@ -3,3 +3,13 @@
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Local secrets and OS/editor noise
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+
+# Claude Code local settings
+.claude/settings.local.json

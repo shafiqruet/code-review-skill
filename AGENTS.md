@@ -14,6 +14,7 @@ This is the single source of truth for AI coding agents working in this repo. CL
 - **`checks/`** — `catalog.yaml` with 25 v0.1 checks; `fixtures/<id>/` with failing/passing diffs and golden findings; `languages/rust.yaml` with selector bindings; `semgrep/` for team patterns; `custom/` reserved for `CR-*-9XX` packs.
 - **`references/`** — Progressive disclosure: signal policy, severity rubric, conventions discovery, tool recipes, report templates, reviewer prompts, language notes.
 - **`cli/`** — pipx-installable wrapper that locates and runs `scripts/pipeline.py`.
+- **`install.sh`** — copies the skill into a project's `.claude/skills/code-review`, excluding `.git/`, `.claude/`, `.scratch/`, `.code-review/`, and caches.
 - **`tests/`** — unittest suite covering schemas, diff parsing, scoring, dedupe/state, security/redaction, pipeline gather/triage, audit, and byte-stable golden reports.
 - **`docs/`**, **`ci/`**, **`datasets/`** — operator docs, CI recipes, evaluation provenance.
 

@@ -4,6 +4,14 @@ Skill and check-pack versions are tracked separately. Semver applies to each.
 
 ## Unreleased
 
+- **Repository hygiene and install.** Removed unrelated `.claude/` skills,
+  rules, commands, specs, and reviews that belonged to another project; `.claude/`
+  now only self-links this skill for local Claude Code discovery. Added
+  `install.sh` to copy the skill into a target project's
+  `.claude/skills/code-review` while excluding `.git/`, `.claude/`, `.scratch/`,
+  `.code-review/`, and Python caches. `.gitignore` now covers `.env*` and local
+  Claude settings. No secrets were found in tracked files.
+
 - **Posting and toolchain fixes.** Live GitHub PR posting no longer raises a
   `NameError` (`is_gitlab_remote` was never imported and received the repo path
   instead of the remote URL). GitLab posting now records each finding's own

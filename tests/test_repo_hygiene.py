@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 from typing import Any
 
 from support import ROOT
@@ -39,14 +41,43 @@ class RepositoryHygieneTests(unittest.TestCase):
         )
 
     def test_ephemeral_directories_are_gitignored(self) -> None:
-        for path in (".code-review/runs/x/report.json", ".scratch/smoke/repo/file.txt"):
+        for path in (
+            ".code-review/runs/x/report.json",
+            ".scratch/smoke/repo/file.txt",
+            ".env",
+            ".env.local",
+        ):
             with self.subTest(path=path):
                 ignored = _git("check-ignore", "-q", path)
                 self.assertEqual(
                     0,
                     ignored.returncode,
-                    f"{path} is not ignored; ephemeral directories belong in .gitignore (Rule 10)",
+                    f"{path} is not ignored; ephemeral/secret paths belong in .gitignore (Rule 10)",
                 )
+
+    def test_claude_directory_only_self_links_the_code_review_skill(self) -> None:
+        skills = ROOT / ".claude" / "skills"
+        self.assertEqual(["code-review"], sorted(path.name for path in skills.iterdir()))
+        for name in ("SKILL.md", "checks", "references", "schemas", "scripts"):
+            link = skills / "code-review" / name
+            self.assertTrue(link.is_symlink(), f"{link} should be a relative symlink")
+            self.assertFalse(Path(link.readlink()).is_absolute())
+
+    def test_install_script_excludes_vcs_and_local_claude_state(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            dest = Path(directory) / ".claude" / "skills" / "code-review"
+            proc = subprocess.run(
+                ["bash", str(ROOT / "install.sh"), str(dest.parents[2])],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(0, proc.returncode, proc.stderr)
+            self.assertTrue((dest / "SKILL.md").is_file())
+            self.assertTrue((dest / "scripts" / "pipeline.py").is_file())
+            self.assertFalse((dest / ".git").exists())
+            self.assertFalse((dest / ".claude").exists())
+            self.assertFalse((dest / ".scratch").exists())
+            self.assertFalse((dest / "__pycache__").exists())
 
 
 if __name__ == "__main__":

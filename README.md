@@ -15,19 +15,28 @@ A code-review skill that runs the repository's own toolchain, reserves the model
 
 ```bash
 git clone https://github.com/<org>/code-review-skill
-mkdir -p .claude/skills
-cp -r code-review-skill .claude/skills/code-review
+cd /path/to/your-project
+/path/to/code-review-skill/install.sh .
 printf '.code-review/\n' >> .gitignore
 python3 .claude/skills/code-review/scripts/pipeline.py --check
 ```
+
+`install.sh` copies the skill into `.claude/skills/code-review/` and excludes `.git/`, `.claude/`, `.scratch/`, `.code-review/`, and Python caches, so a clone's VCS metadata or local Claude links never leak into the installed skill. It uses real copies (not symlinks), so it also works on Windows.
 
 The skill is versioned with the repository and reviewed like code. Python 3.10+, git 2.30+, and `gh` 2.40+ (for GitHub PR targets) are required. `glab` is required only for GitLab MR targets. `PyYAML` is the only required third-party package; `jsonschema` is optional because the bundle ships a small validator.
 
 ### Personal skill
 
 ```bash
-cp -r code-review-skill ~/.claude/skills/code-review
+./install.sh ~/.claude/skills/code-review
 ```
+
+### What is in this repository
+
+- `.git/` is created locally by git on clone and is never tracked content.
+- `.claude/` only holds relative symlinks for Claude Code to discover this repo's own skill while working here; it is excluded from installs.
+- `.code-review/` and `.scratch/` are ephemeral and git-ignored.
+- No secrets or credentials are tracked; `.env*` files are git-ignored.
 
 ### CLI
 
@@ -220,6 +229,7 @@ checks/custom/           team check packs (CR-*-9XX)
 checks/semgrep/          team semgrep patterns
 references/              progressive-disclosure guidance for agents
 cli/                     pipx-installable wrapper
+install.sh               copy the skill into a project's .claude/skills/code-review
 tests/                   fixtures, schemas, scoring, injection, golden reports
 docs/                    configuration, signal policy, audit, security, migration
 ci/                      GitHub Actions and GitLab CI recipes
