@@ -70,18 +70,58 @@ EXIT_FAILED = 2
 EXIT_SKIPPED = 3
 
 
-def _catalog(config: dict[str, Any] | None = None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+def _custom_pack_files(config: dict[str, Any] | None, repo: Path | None) -> list[Path]:
+    """Team check packs from the bundled custom dir and configured custom_paths."""
+    files = sorted((CHECKS_DIR / "custom").glob("*.y*ml"))
+    seen = {path.resolve() for path in files}
+    base = Path(repo) if repo else Path(".")
+    for raw_path in (config or {}).get("checks", {}).get("custom_paths", []) or []:
+        path = Path(raw_path)
+        if not path.is_absolute():
+            path = base / path
+        if path.is_file():
+            candidates = [path]
+        elif path.is_dir():
+            candidates = sorted(path.glob("*.y*ml"))
+        else:
+            continue
+        for candidate in candidates:
+            if candidate.name == "catalog.yaml":
+                continue
+            resolved = candidate.resolve()
+            if resolved not in seen:
+                seen.add(resolved)
+                files.append(candidate)
+    return files
+
+
+def _catalog(
+    config: dict[str, Any] | None = None, repo: Path | None = None
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     raw = read_yaml(CHECKS_DIR / "catalog.yaml")
     checks = list(raw.get("checks", []))
-    for custom_path in sorted((CHECKS_DIR / "custom").glob("*.y*ml")):
+    seen_ids = {entry.get("id") for entry in checks}
+    for custom_path in _custom_pack_files(config, repo):
         try:
             custom = read_yaml(custom_path)
         except Exception:  # noqa: BLE001 - --check reports malformed packs
             continue
         if isinstance(custom, dict) and isinstance(custom.get("checks"), list):
-            checks.extend(custom["checks"])
+            records = custom["checks"]
         elif isinstance(custom, list):
-            checks.extend(item for item in custom if isinstance(item, dict))
+            records = custom
+        else:
+            continue
+        for record in records:
+            if not isinstance(record, dict):
+                continue
+            check_id = record.get("id")
+            if check_id in seen_ids:
+                raise ReviewError(
+                    "config_invalid", f"duplicate check id {check_id} in {custom_path.name}"
+                )
+            seen_ids.add(check_id)
+            checks.append(record)
     disabled = set((config or {}).get("checks", {}).get("disabled", []))
     if disabled:
         checks = [entry for entry in checks if entry.get("id") not in disabled]
@@ -394,7 +434,7 @@ def _finish(
         "meta": gathered["meta"],
     }
     tool_result = _run_tools_if_needed(repo, run_dir, gathered, config, allow_exec)
-    catalog_value, catalog_list = _catalog(config)
+    catalog_value, catalog_list = _catalog(config, repo)
     catalog = {entry["id"]: entry for entry in catalog_list}
 
     # Deterministic detectors supply the portion of the review that does not
@@ -640,7 +680,7 @@ def cmd_review(args: argparse.Namespace) -> int:
     )
     run_dir = Path(gathered["run_dir"])
     eligibility = gathered["eligibility"]
-    catalog_value, catalog_list = _catalog(config)
+    catalog_value, catalog_list = _catalog(config, repo)
     catalog = {entry["id"]: entry for entry in catalog_list}
     tool_result = _run_tools_if_needed(repo, run_dir, gathered, config, args.allow_exec)
     triage_value = triage(
@@ -792,7 +832,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
         time_budget_minutes=time_budget,
     )
     run_dir = Path(result["run_dir"])
-    catalog_value, catalog_list = _catalog(config)
+    catalog_value, catalog_list = _catalog(config, repo)
     findings: list[dict[str, Any]] = []
     errors: list[dict[str, Any]] = []
     if args.candidates:
@@ -831,6 +871,13 @@ def cmd_audit(args: argparse.Namespace) -> int:
             if SEVERITY_ORDER.get(finding.get("severity", "nit"), 0) >= SEVERITY_ORDER.get(minimum, 1)
         ]
         errors.extend(scored["errors"])
+    allowlist, allowlist_errors = load_allowlist(repo, config)
+    errors.extend(allowlist_errors)
+    findings = [
+        finding
+        for finding in findings
+        if finding.get("severity") == "blocker" or not is_allowlisted(finding, allowlist)
+    ]
     inv = result["inventory"]
     baseline_path = repo / ".code-review" / "audit-baseline.json"
     baseline = read_json(baseline_path) if baseline_path.exists() else {}
@@ -849,8 +896,11 @@ def cmd_audit(args: argparse.Namespace) -> int:
     if validation:
         sys.stderr.write("\n".join(validation) + "\n")
         return EXIT_FAILED
-    write_json(run_dir / "audit-report.json", report)
-    write_text(run_dir / "AUDIT_REPORT.md", render_audit_markdown(report, result["hotspots"]))
+    formats = config["output"]["formats"]
+    if "json" in formats:
+        write_json(run_dir / "audit-report.json", report)
+    if "markdown" in formats:
+        write_text(run_dir / "AUDIT_REPORT.md", render_audit_markdown(report, result["hotspots"]))
     # Baseline is written only after a human-approved report; interactive runs
     # write it explicitly, CI reads it.
     if args.write_baseline:
@@ -868,10 +918,11 @@ def cmd_audit(args: argparse.Namespace) -> int:
                 },
             },
         )
+    report_path = run_dir / ("AUDIT_REPORT.md" if "markdown" in formats else "audit-report.json")
     print(
         f"audit: {report['summary']['high']} High, {report['summary']['medium']} Medium, "
         f"{report['summary']['low']} Low; reviewed {report['coverage']['reviewed_files']} of "
-        f"{report['coverage']['source_files']} source files. Report: {run_dir / 'AUDIT_REPORT.md'}"
+        f"{report['coverage']['source_files']} source files. Report: {report_path}"
     )
     return EXIT_OK
 
@@ -891,7 +942,13 @@ def cmd_post(args: argparse.Namespace) -> int:
     config, _raw_user = load_config(repo, args.config)
     output_root = Path(args.output_dir) if args.output_dir else repo / config["output"]["dir"]
     run_dir = output_root / args.run if not Path(args.run).is_absolute() else Path(args.run)
-    report = read_json(run_dir / "report.json")
+    report_path = run_dir / "report.json"
+    if not report_path.exists():
+        raise ReviewError("config_invalid", f"report not found: {report_path}")
+    report = read_json(report_path)
+    report_errors = validate_report(report)
+    if report_errors:
+        raise ReviewError("schema_invalid", "; ".join(report_errors))
     files = read_json(run_dir / "hunks.json")
     changed = _changed_lines_by_side(files)
     result = post_review(

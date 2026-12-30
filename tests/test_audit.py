@@ -71,6 +71,26 @@ class AuditTests(unittest.TestCase):
         self.assertTrue(result["budget_hit"])
         self.assertEqual(1, len(result["hotspots"]))
 
+    def test_audit_format_controls_written_artifacts(self):
+        from pipeline import main
+
+        with tempfile.TemporaryDirectory() as output:
+            code = main(
+                [
+                    "audit",
+                    "--repo",
+                    str(self.repo),
+                    "--output-dir",
+                    output,
+                    "--format",
+                    "markdown",
+                ]
+            )
+            self.assertEqual(0, code)
+            run_dir = next(Path(output).iterdir())
+            self.assertTrue((run_dir / "AUDIT_REPORT.md").exists())
+            self.assertFalse((run_dir / "audit-report.json").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -4,6 +4,20 @@ Skill and check-pack versions are tracked separately. Semver applies to each.
 
 ## Unreleased
 
+- **Posting and toolchain fixes.** Live GitHub PR posting no longer raises a
+  `NameError` (`is_gitlab_remote` was never imported and received the repo path
+  instead of the remote URL). GitLab posting now records each finding's own
+  discussion id in `posted.json` instead of reusing the last response id.
+  `tooling.detect: explicit` commands now carry the `tool` key and run when
+  execution is allowed; test-runner counts parse the numeric totals instead of
+  counting matches. `audit --format` now controls which report artifacts are
+  written, and audit findings respect the allowlist.
+- **Custom check packs.** `checks.custom_paths` directories are now loaded by
+  the catalog loader (skipping `catalog.yaml`), duplicate check ids are
+  rejected, and `--check` enforces the fixture rule on custom packs.
+- `post` validates the report schema before posting and returns exit 2 for a
+  missing or invalid report.
+
 - **Advanced-tier contract (plan §18, v1.5 preview).** Config accepts the
   `advanced.*` block: tier gate plus per-layer `off | auto | on` with the
   §18.11 budgets (`impact.max_hops/max_nodes/lsp_warmup_seconds`,

@@ -55,7 +55,7 @@ def _tool_status(entry: dict[str, Any], allow_exec: bool) -> tuple[bool, str]:
         return False, "unavailable"
     if name in EXECUTING_TOOLS and not allow_exec:
         return False, "unavailable"
-    if name not in READ_ONLY_TOOLS and kind != "test":
+    if name not in READ_ONLY_TOOLS and kind != "test" and not entry.get("configured"):
         # Unknown commands are project code until proven otherwise.
         return False, "unavailable"
     if any(token in command for token in ("|", "&&", "||", ";", ">", "<")):
@@ -333,8 +333,9 @@ def run_tools(
             )
             if entry.get("kind") == "test":
                 tests["ran"] = True
-                tests["passed"] = len(re.findall(r"\b\d+ passed\b", stdout))
-                tests["failed"] = len(re.findall(r"\b\d+ failed\b", stdout))
+                tests["passed"] = sum(int(n) for n in re.findall(r"\b(\d+) passed\b", stdout))
+                tests["failed"] = sum(int(n) for n in re.findall(r"\b(\d+) failed\b", stdout))
+                tests["skipped"] = sum(int(n) for n in re.findall(r"\b(\d+) skipped\b", stdout))
                 tests["note"] = "test runner executed under the caller's opt-in"
                 continue
             parser = PARSERS.get(name)

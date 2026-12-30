@@ -178,11 +178,14 @@ def detect_toolchain(
                 if command:
                     tools.append(
                         {
+                            "tool": kind,
                             "name": kind,
                             "kind": kind,
                             "command": command,
                             "available": True,
                             "version": "configured",
+                            "configured": True,
+                            "declared": True,
                         }
                     )
             entry["tools"] = tools

@@ -472,7 +472,8 @@ def check_all() -> list[str]:
         except Exception as exc:  # noqa: BLE001
             errors.append(f"examples/report.json: does not parse: {exc}")
 
-    # Team packs use IDs 900-999 and must satisfy the check schema.
+    # Team packs use IDs 900-999 and must satisfy the check schema and fixture rule.
+    seen_custom_ids = {entry.get("id") for entry in catalog.get("checks", []) if isinstance(entry, dict)}
     for custom_path in sorted((CHECKS_DIR / "custom").glob("*.yaml")):
         try:
             payload = read_yaml(custom_path)
@@ -496,6 +497,21 @@ def check_all() -> list[str]:
             check_id = str(record.get("id", ""))
             if re.fullmatch(r"CR-[A-Z]{3}-[0-9]{3}", check_id) and int(check_id[-3:]) < 900:
                 errors.append(f"{custom_path.name}[{index}]: custom check ids must be 900-999")
+            if check_id in seen_custom_ids:
+                errors.append(f"{custom_path.name}[{index}]: duplicate check id {check_id}")
+            seen_custom_ids.add(check_id)
+            fixtures = record.get("test_fixtures", [])
+            failing = [f for f in fixtures if str(f).endswith("failing.diff")]
+            passing = [f for f in fixtures if str(f).endswith("passing.diff")]
+            if len(failing) != 1 or len(passing) != 1:
+                errors.append(
+                    f"{custom_path.name}[{index}]: fixtures must name exactly one failing.diff and one passing.diff"
+                )
+            if not any(str(f).endswith("expected.json") for f in fixtures):
+                errors.append(f"{custom_path.name}[{index}]: fixtures must name expected.json")
+            for fixture in fixtures:
+                if not (SKILL_ROOT / fixture).resolve().exists():
+                    errors.append(f"{custom_path.name}[{index}]: fixture missing: {fixture}")
 
     # Semgrep rule files must parse and contain a rules list.
     for semgrep_path in sorted((CHECKS_DIR / "semgrep").glob("*.yaml")):

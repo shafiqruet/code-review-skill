@@ -140,7 +140,9 @@ def gitlab_payload(report: dict[str, Any], changed_lines: dict[str, Any] | None 
                 position["new_line"] = location.get("line_end", line)
         else:
             body = f"`{location['file']}:{line}`\n\n" + body
-        discussions.append({"body": body, "position": position})
+        discussions.append(
+            {"body": body, "position": position, "fingerprint": finding["fingerprint"]}
+        )
     return {
         "mr": target.get("mr"),
         "summary": review_body(report),
@@ -186,14 +188,22 @@ def _post_gitlab(report: dict[str, Any], repo: Path, run_dir: Path, payload: dic
         for item in payload["discussions"]
         if not any(marker in item["body"] for marker in fingerprint_markers)
     ]
-    posts = [] if already_summary or not payload["summary"] else [("summary", {"body": payload["summary"]})]
-    posts += [("finding", {"body": item["body"], **({"position": item["position"]} if item.get("position") else {})}) for item in discussions]
+    posts: list[tuple[str, dict[str, Any], str | None]] = []
+    if not already_summary and payload["summary"]:
+        posts.append(("summary", {"body": payload["summary"]}, None))
+    for item in discussions:
+        body_payload = {"body": item["body"]}
+        if item.get("position"):
+            body_payload["position"] = item["position"]
+        posts.append(("finding", body_payload, item.get("fingerprint")))
     if not posts:
         if ledger and not discussions:
             return {"posted": False, "reason": "already posted", "payload": payload}
         return {"posted": False, "reason": "nothing to post", "payload": payload}
-    response_ids = []
-    for _kind, body_payload in posts:
+    response_ids: list[Any] = []
+    finding_ids: dict[str, Any] = {}
+    summary_id = None
+    for kind, body_payload, fingerprint in posts:
         proc = run(
             ["glab", "api", api_base, "--method", "POST", "--input", "-"],
             cwd=repo,
@@ -211,15 +221,20 @@ def _post_gitlab(report: dict[str, Any], repo: Path, run_dir: Path, payload: dic
             response = json.loads(proc.stdout)
         except json.JSONDecodeError:
             response = {}
-        response_ids.append(response.get("id"))
+        response_id = response.get("id")
+        response_ids.append(response_id)
+        if kind == "summary":
+            summary_id = response_id
+        elif fingerprint:
+            finding_ids[fingerprint] = response_id
     ledger[summary_key] = {
-        "comment_id": response_ids[0] if response_ids else None,
+        "comment_id": summary_id,
         "posted_at": report["run"]["finished_at"],
     }
     for finding in report["findings"]:
-        if finding.get("displayed"):
+        if finding.get("displayed") and finding["fingerprint"] in finding_ids:
             ledger[finding["fingerprint"]] = {
-                "comment_id": response_ids[-1] if response_ids else None,
+                "comment_id": finding_ids[finding["fingerprint"]],
                 "posted_at": report["run"]["finished_at"],
                 "finding_id": finding["finding_id"],
             }
@@ -248,7 +263,9 @@ def post_review(
         }
     if dry_run:
         return {"posted": False, "reason": "dry-run", "payload": payload}
-    if report["target"].get("kind") == "mr" or is_gitlab_remote(repo):
+    from collect import is_gitlab_remote, remote_url
+
+    if report["target"].get("kind") == "mr" or is_gitlab_remote(remote_url(repo)):
         return _post_gitlab(report, repo, run_dir, gitlab_payload(report, changed_lines))
     pr = report["target"].get("pr")
     if not pr:

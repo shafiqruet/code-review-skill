@@ -1,0 +1,97 @@
+"""Live posting paths for GitHub PRs and GitLab MRs."""
+
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+import post_review as posting
+from support import git, init_repo, make_report
+
+
+GITHUB_REMOTE = "git@github.com:acme/widgets.git"
+GITLAB_REMOTE = "git@gitlab.com:acme/widgets.git"
+
+
+class GitHubPostingTests(unittest.TestCase):
+    def test_github_pr_live_posting_calls_gh_api_and_writes_ledger(self):
+        report, _manifest, _triage = make_report()
+        report["target"]["kind"] = "pr"
+        report["target"]["pr"] = 412
+        with tempfile.TemporaryDirectory() as directory:
+            tmp = Path(directory)
+            init_repo(tmp)
+            git(tmp, "remote", "add", "origin", GITHUB_REMOTE)
+            calls = []
+
+            def fake_run(args, **kwargs):
+                calls.append(args)
+                if args[:3] == ["gh", "repo", "view"]:
+                    return mock.Mock(returncode=0, stdout="acme/widgets\n", stderr="")
+                return mock.Mock(returncode=0, stdout=json.dumps({"id": 99}), stderr="")
+
+            with mock.patch.object(posting, "run", side_effect=fake_run):
+                result = posting.post_review(
+                    report, tmp, tmp / "run", changed_lines={"src/lib.rs": {3}}, dry_run=False
+                )
+            self.assertTrue(result["posted"], result)
+            api_calls = [args for args in calls if args[:2] == ["gh", "api"]]
+            self.assertEqual(1, len(api_calls))
+            self.assertIn("repos/acme/widgets/pulls/412/reviews", api_calls[0][2])
+            ledger = json.loads((tmp / "run" / "posted.json").read_text(encoding="utf-8"))
+            self.assertIn(report["findings"][0]["fingerprint"], ledger)
+
+
+class GitLabLedgerTests(unittest.TestCase):
+    def test_each_finding_maps_to_its_own_discussion_id(self):
+        report, _manifest, _triage = make_report()
+        report["target"]["kind"] = "mr"
+        report["target"]["mr"] = 7
+        # Two displayed findings so the ledger can distinguish their ids.
+        second = json.loads(json.dumps(report["findings"][0]))
+        second["fingerprint"] = "sha256:" + "b" * 64
+        second["finding_id"] = "F-" + "b" * 12
+        second["location"]["line_start"] = 4
+        second["location"]["line_end"] = 4
+        report["findings"].append(second)
+        with tempfile.TemporaryDirectory() as directory:
+            tmp = Path(directory)
+            init_repo(tmp)
+            git(tmp, "remote", "add", "origin", GITLAB_REMOTE)
+            counter = {"n": 0}
+
+            def fake_run(args, **kwargs):
+                counter["n"] += 1
+                return mock.Mock(returncode=0, stdout=json.dumps({"id": f"disc-{counter['n']}"}), stderr="")
+
+            with mock.patch.object(posting, "run", side_effect=fake_run):
+                result = posting.post_review(
+                    report,
+                    tmp,
+                    tmp / "run",
+                    changed_lines={"src/lib.rs": {3, 4}},
+                    dry_run=False,
+                )
+            self.assertTrue(result["posted"], result)
+            ledger = json.loads((tmp / "run" / "posted.json").read_text(encoding="utf-8"))
+            ids = {ledger[item["fingerprint"]]["comment_id"] for item in report["findings"]}
+            self.assertEqual(2, len(ids), f"findings share a discussion id: {ids}")
+
+
+class PostCommandValidationTests(unittest.TestCase):
+    def test_post_with_missing_report_returns_two(self):
+        from pipeline import main
+
+        with tempfile.TemporaryDirectory() as directory:
+            code = main(["post", "--repo", directory, "--run", "2026-01-01T00-00-00Z-abcdef0"])
+            self.assertEqual(2, code)
+
+
+if __name__ == "__main__":
+    unittest.main()
