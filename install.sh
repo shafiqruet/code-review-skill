@@ -1,23 +1,55 @@
 #!/usr/bin/env bash
-# Install the code-review skill into a project (or personal) .claude/skills dir.
+# Install the code-review skill into a project, personal Claude dir, or a
+# ready-to-move package folder.
 #
 # Usage:
-#   ./install.sh                                  # -> ./.claude/skills/code-review
-#   ./install.sh /path/to/project                 # -> <project>/.claude/skills/code-review
-#   ./install.sh ~/.claude/skills/code-review     # personal skill
+#   ./install.sh                         # -> ./.claude/skills/code-review (current project)
+#   ./install.sh /path/to/project        # -> <project>/.claude/skills/code-review
+#   ./install.sh --personal              # -> ~/.claude/skills/code-review
+#   ./install.sh --package [dir]         # -> <dir>/code-review (move it yourself)
 set -euo pipefail
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-TARGET="${1:-$PWD}"
+MODE="project"
+DEST=""
 
-case "$TARGET" in
-  */.claude/skills/code-review|*/skills/code-review)
-    DEST="$TARGET"
+usage() {
+  sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+}
+
+case "${1:-}" in
+  -h|--help)
+    usage
+    exit 0
+    ;;
+  --personal)
+    MODE="personal"
+    DEST="$HOME/.claude/skills/code-review"
+    ;;
+  --package)
+    MODE="package"
+    DEST="${2:-$PWD}/code-review"
+    ;;
+  "")
+    DEST="$PWD/.claude/skills/code-review"
     ;;
   *)
-    DEST="$TARGET/.claude/skills/code-review"
+    case "$1" in
+      */.claude/skills/code-review|*/skills/code-review) DEST="$1" ;;
+      *) DEST="$1/.claude/skills/code-review" ;;
+    esac
     ;;
 esac
+
+if [ "$MODE" != "package" ]; then
+  case "$DEST" in
+    "$SRC"/*)
+      echo "Refusing to install into the skill repository itself: $DEST" >&2
+      echo "Run this from your project directory, or use --personal / --package." >&2
+      exit 1
+      ;;
+  esac
+fi
 
 mkdir -p "$DEST"
 
@@ -48,4 +80,11 @@ else
 fi
 
 echo "Installed code-review skill to $DEST"
-echo "Validate with: python3 \"$DEST/scripts/pipeline.py\" --check"
+if [ "$MODE" = "package" ]; then
+  echo "Move it into your project:"
+  echo "  mkdir -p /path/to/your-project/.claude/skills"
+  echo "  mv \"$DEST\" /path/to/your-project/.claude/skills/code-review"
+else
+  echo "Validate: python3 \"$DEST/scripts/pipeline.py\" --check"
+  echo "Then in Claude Code ask: \"review this PR\" or \"review my staged changes\""
+fi

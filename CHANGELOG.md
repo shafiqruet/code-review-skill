@@ -4,6 +4,10 @@ Skill and check-pack versions are tracked separately. Semver applies to each.
 
 ## Unreleased
 
+- `install.sh` now defaults to the current project (`.claude/skills/code-review`),
+  supports `--personal`, and `--package` to create a ready-to-move `code-review/`
+  folder. It refuses to install into the skill repository itself.
+
 - **Repository hygiene and install.** Removed unrelated `.claude/` skills,
   rules, commands, specs, and reviews that belonged to another project; `.claude/`
   now only self-links this skill for local Claude Code discovery. Added

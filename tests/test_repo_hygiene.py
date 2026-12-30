@@ -79,6 +79,29 @@ class RepositoryHygieneTests(unittest.TestCase):
             self.assertFalse((dest / ".scratch").exists())
             self.assertFalse((dest / "__pycache__").exists())
 
+    def test_install_package_creates_ready_to_move_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            proc = subprocess.run(
+                ["bash", str(ROOT / "install.sh"), "--package", directory],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(0, proc.returncode, proc.stderr)
+            package = Path(directory) / "code-review"
+            self.assertTrue((package / "SKILL.md").is_file())
+            self.assertFalse((package / ".git").exists())
+            self.assertFalse((package / ".claude").exists())
+
+    def test_install_refuses_to_copy_into_the_skill_repo_itself(self) -> None:
+        proc = subprocess.run(
+            ["bash", str(ROOT / "install.sh")],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(0, proc.returncode)
+        self.assertIn("Refusing to install into the skill repository itself", proc.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

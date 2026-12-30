@@ -11,24 +11,40 @@ A code-review skill that runs the repository's own toolchain, reserves the model
 
 ## Install
 
-### Project-scoped (recommended)
+### Project-scoped (recommended, one command)
 
 ```bash
-git clone https://github.com/<org>/code-review-skill
+git clone https://github.com/shafiqruet/code-review-skill.git /tmp/code-review-skill
 cd /path/to/your-project
-/path/to/code-review-skill/install.sh .
+/tmp/code-review-skill/install.sh
 printf '.code-review/\n' >> .gitignore
 python3 .claude/skills/code-review/scripts/pipeline.py --check
 ```
 
-`install.sh` copies the skill into `.claude/skills/code-review/` and excludes `.git/`, `.claude/`, `.scratch/`, `.code-review/`, and Python caches, so a clone's VCS metadata or local Claude links never leak into the installed skill. It uses real copies (not symlinks), so it also works on Windows.
+That is all: `install.sh` creates `.claude/skills/code-review/` in the current project automatically. Then open Claude Code in the project and say **"review this PR"** or **"review my staged changes"**.
+
+`install.sh` excludes `.git/`, `.claude/`, `.scratch/`, `.code-review/`, and Python caches, so a clone's VCS metadata or local Claude links never leak into the installed skill. It uses real copies (not symlinks), so it also works on Windows.
+
+### Want a folder to move manually?
+
+```bash
+/tmp/code-review-skill/install.sh --package
+# creates ./code-review/ — move it to <project>/.claude/skills/code-review
+```
+
+Other forms:
+
+```bash
+./install.sh /path/to/project        # install into a specific project
+./install.sh --personal              # install into ~/.claude/skills/code-review
+```
 
 The skill is versioned with the repository and reviewed like code. Python 3.10+, git 2.30+, and `gh` 2.40+ (for GitHub PR targets) are required. `glab` is required only for GitLab MR targets. `PyYAML` is the only required third-party package; `jsonschema` is optional because the bundle ships a small validator.
 
 ### Personal skill
 
 ```bash
-./install.sh ~/.claude/skills/code-review
+./install.sh --personal
 ```
 
 ### What is in this repository
