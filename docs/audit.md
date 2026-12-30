@@ -4,6 +4,9 @@
 
 ```bash
 python3 scripts/pipeline.py audit --root . --budget-files 120 --time 90m --format markdown
+
+# Score candidate findings, filter by severity, and write the baseline after approval
+python3 scripts/pipeline.py audit --root . --candidates candidates/ --min-severity minor --write-baseline
 ```
 
 ## Contract
@@ -12,7 +15,7 @@ python3 scripts/pipeline.py audit --root . --budget-files 120 --time 90m --forma
 - **Sampled, and says so.** Coverage is computed from the inventory: `reviewed_files ÷ source_files`, excluding generated, vendored, binary, and lockfile paths.
 - **Same evidence bar.** Every finding passes verification and cites `file:line` with code read in the run. Pre-existing defects are in scope because the repository is the subject; the diff-scope rule is the only §3.2 rule that is relaxed.
 - **Non-blocking.** Exit 0 on completion, 2 on failure. Audit findings never fail a build.
-- **Baseline-aware.** A second audit reports new, existing, and fixed findings against `.code-review/audit-baseline.json`. The baseline is written only after a human approves the report; CI reads it, never writes it.
+- **Baseline-aware.** A second audit reports new, existing, and fixed findings against `.code-review/audit-baseline.json`. The baseline is written only after a human approves the report (`--write-baseline`); CI reads it, never writes it.
 - **No diff required.** The target is a commit, a branch tip, or a working tree; every finding carries `scope: repo`.
 
 ## Pipeline

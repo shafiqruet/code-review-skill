@@ -2,11 +2,12 @@
 
 A code-review skill that runs the repository's own toolchain, reserves the model for intent-versus-implementation reasoning, and reports only findings that survive an adversarial verification pass.
 
-- **Diff-first.** Reviews a GitHub PR, GitLab MR, branch, commit range, staged work, or explicit diff. Full-repository audit is a separate, sampled, non-blocking mode.
+- **Diff-first.** Reviews a GitHub PR, GitLab MR, branch, commit range, or staged work. Full-repository audit is a separate, sampled, non-blocking mode.
 - **Tool-aware.** Formatting, lint, type, and test output are context, never findings. The skill never re-reports what CI already shows.
 - **Verified.** One verifier per candidate tries to disprove it before anything reaches the report. Unverifiable candidates become one appendix question, not a finding.
 - **Convention-aware.** Rules are quoted verbatim from discovered `AGENTS.md`, `CLAUDE.md`, `.claude/rules/*.md`, `CONTRIBUTING.md`, and lint configs, read from the base revision so a diff cannot rewrite the rules that judge it.
 - **Bounded.** Findings are ranked, capped, and fingerprinted; every skipped path and unavailable tool is accounted for in the report appendix.
+- **Deterministic core.** 25 built-in checks with per-language detectors (Python, Go, TypeScript, Rust), schema-validated artifacts, and byte-stable reports.
 
 ## Install
 
@@ -44,11 +45,13 @@ python3 scripts/pipeline.py --check
 python3 scripts/pipeline.py review --base origin/main --head HEAD
 ```
 
-`review` gathers the diff, PR metadata, commits, linked issues, conventions, history, and toolchain, then writes reviewer prompts and a run manifest under `.code-review/runs/<run_id>/`. Run the prompts with the host model, write each response to `candidates/<reviewer>-<chunk_id>.json`, and finish:
+`review` gathers the diff, PR metadata, commits, linked issues, conventions, history, and toolchain, runs the deterministic detectors, and writes reviewer prompts and a run manifest under `.code-review/runs/<run_id>/`. Run the prompts with the host model, write each response to `candidates/<reviewer>-<chunk_id>.json`, and finish:
 
 ```bash
 python3 scripts/pipeline.py finish --run <run_id>
 ```
+
+`finish` also reads `candidates/` inside the run directory by default, so `--candidates` is optional. It validates citations, scores, dedupes, applies gates and caps, and renders `report.json`, `report.md`, and (when configured) `report.sarif`.
 
 With existing candidate JSON:
 
@@ -56,32 +59,94 @@ With existing candidate JSON:
 python3 scripts/pipeline.py review --staged --candidates candidates/
 ```
 
-Staged work:
+## Usage
 
-```bash
-python3 scripts/pipeline.py review --staged
-```
+### Targets
 
-GitLab merge request (requires `glab`):
+| Target | Command |
+|---|---|
+| Branch diff | `review --base origin/main --head HEAD` |
+| Commit range | `review --commit-range a1b2c3d..HEAD` |
+| Staged changes | `review --staged` |
+| GitHub PR | `review --pr 412` or `review --target 412` or `review --target https://github.com/acme/widgets/pull/412` |
+| GitLab MR | `review --mr 7` or `review --target https://gitlab.com/acme/widgets/-/merge_requests/7` |
+| Config default | set `target.kind` in `.code-review.yaml` |
 
-```bash
-python3 scripts/pipeline.py review --mr 7
-# or by URL:
-python3 scripts/pipeline.py review --target https://gitlab.com/acme/widgets/-/merge_requests/7
-```
+`--target` also accepts a branch name (treated as `base`) or an `a..b` range. `--repo` and `--config` select a different checkout or config file.
 
-Post the finished report as MR discussions (dry-run by default; `--live` sends):
+A `branch` target requires a clean working tree; pass `--allow-dirty` to review the dirty tree and record `dirty_tree: true`. A `staged` target inverts that requirement: the index is the only delta.
+
+### Review workflow
+
+1. **Gather** — `review` writes `prompts/`, `triage.json`, `hunks.json`, `meta.json`, `conventions.json`, `history.json`, `toolchain.json`, `detected.json`, and `manifest.json`.
+2. **Run prompts** — execute each prompt in `prompts/` with the host model and save the JSON response under `candidates/`.
+3. **Finish** — `finish --run <run_id>` scores candidates, merges detector findings, applies allowlist/inline suppression, and renders the report.
+4. **Post** — dry-run by default; `--live` posts to the PR/MR.
+
+Useful flags:
+
+- `--auto-verify` — run the structural verifier for candidates whose verifier is still `pending`: confirms a candidate only when its quote matches the cited side and the line is in the changed ranges; otherwise refutes it. It does not execute code or reproduce triggers.
+- `--explain` — write `dropped.jsonl` with every dropped/suppressed candidate and print counts to stderr.
+- `--format json,markdown,sarif` — choose rendered outputs (default from config: `json,markdown`).
+- `--output-dir <dir>` — override the run root (default `.code-review/runs`).
+- `--allow-exec` — allow executing project code/tests, only when `tooling.execute_project_code: true` and `CODE_REVIEW_SANDBOX=1` are also set.
+- `--dry-run` — write artifacts and print the posting payload without sending it.
+
+### Posting
 
 ```bash
 python3 scripts/pipeline.py post --run <run_id>            # prints the payload only
-python3 scripts/pipeline.py post --run <run_id> --live
+python3 scripts/pipeline.py post --run <run_id> --live     # sends to GitHub/GitLab
+python3 scripts/pipeline.py post --run <run_id> --live --approve-blockers
 ```
 
-Audit mode:
+Posting is dry-run by default. Blockers are withheld until a human approves them with `--approve-blockers` or `CR_APPROVE_BLOCKERS=1`. The skill submits `COMMENT` only; it never approves or requests changes. A fingerprint ledger prevents duplicate comments on re-runs.
+
+### Audit mode
 
 ```bash
-python3 scripts/pipeline.py audit --root . --budget-files 120 --format markdown
+python3 scripts/pipeline.py audit --root . --budget-files 120 --time 90m --format markdown
 ```
+
+Audit samples the repository by hotspot score, runs the same evidence/verification bar, and renders `AUDIT_REPORT.md` and `audit-report.json`. It never gates CI (exit 0 on completion, 2 on failure). Useful flags:
+
+- `--budget-files N` — maximum files to review (default 120).
+- `--time 90m` — wall-clock budget (`30s`, `90m`, `2h`).
+- `--min-severity minor` — filter candidate findings by severity.
+- `--candidates <dir>` — score candidate findings for the audit.
+- `--write-baseline` — write `.code-review/audit-baseline.json` after a human-approved audit; subsequent audits report new/existing/fixed findings. CI reads the baseline, never writes it.
+
+See `docs/audit.md`.
+
+### Dismissals
+
+```bash
+python3 scripts/pipeline.py dismiss <finding_id> --reason "Intentional: GTK callbacks cannot propagate Result"
+```
+
+Records a reasoned dismissal in `.code-review/state.json` so the fingerprint is remembered across runs. The reason is required.
+
+### Suppression and allowlists
+
+- **Inline marker** on the line or the line above: `// code-review: ignore CR-CMP-001 reason: GTK callback cannot propagate Result`.
+- **Allowlist** `.code-review-allowlist.yaml` (same directory as config). Every entry needs a `reason`; an optional `expires` date makes suppressions decay. Expired or reason-less entries are invalid and record `suppression_invalid`. Over 200 entries fails the run. Suppression hides a finding from posting, never from `report.json`; blockers are never hidden.
+
+```yaml
+version: 1
+entries:
+  - fingerprint: "sha256:..."
+    reason: "Test fixture intentionally embeds a private key; replaced in v2."
+    expires: 2026-06-30
+  - check_id: CR-CMP-001
+    path_glob: "src/desktop/*.rs"
+    reason: "GTK callbacks cannot propagate Result; unwrap is the module convention."
+```
+
+### Custom checks and team rules
+
+- **Custom check packs** — drop a YAML file in `checks/custom/` (or any `checks.custom_paths` directory) using IDs `CR-<AREA>-9XX`. A local check obeys the same schema and fixture rule as a built-in check: `--check` refuses to load it without `failing.diff`, `passing.diff`, and `expected.json`. See `checks/custom/README.md`.
+- **Semgrep rules** — team-specific patterns live in `checks/semgrep/`. A hit sets tool corroboration `T = 0.50`; it is never a finding by itself. Run with `semgrep --config checks/semgrep/ --json --metrics=off --error --quiet`. See `checks/semgrep/README.md`.
+- **Language packs** — `checks/languages/rust.yaml` binds selectors to checks; detectors cover Python, Go, TypeScript, and Rust. Progressive-disclosure notes live under `references/languages/`.
 
 ## Exit codes
 
@@ -96,7 +161,7 @@ python3 scripts/pipeline.py audit --root . --budget-files 120 --format markdown
 
 ## Configuration
 
-Create `.code-review.yaml` at the repository root. Unknown keys are a hard error; a typo must never silently disable a reviewer. Full reference: `docs/configuration.md`; schema: `schemas/config-1.0.json`. The `advanced.*` block is the specified v1.5 Advanced Analysis Tier contract (plan §18): keys validate today, no layer executes yet, and `advanced.enabled: off` guarantees byte-identical v0.1 output.
+Create `.code-review.yaml` at the repository root. Unknown keys are a hard error; a typo must never silently disable a reviewer. Full reference: `docs/configuration.md`; schema: `schemas/config-1.0.json`.
 
 ```yaml
 version: 1
@@ -119,11 +184,13 @@ severity:
 tooling:
   execute_project_code: false
 output:
-  formats: [json, markdown]
+  formats: [json, markdown]   # add sarif for code scanning
 
-# advanced: {enabled: off}   # v1.5 tier contract (plan §18); keys validate today,
-#                             every layer is probe-and-degrade and executes at v1.5
+# advanced: {enabled: off}    # v1.5 tier contract (plan §18); keys validate today,
+#                             # every layer is probe-and-degrade and executes at v1.5
 ```
+
+The `advanced.*` block is the specified v1.5 Advanced Analysis Tier contract (plan §18): keys validate today, no layer executes yet, and `advanced.enabled: off` guarantees byte-identical v0.1 output.
 
 ## Signal policy
 
@@ -133,7 +200,7 @@ Report only definite defects, broken contracts, unhandled new failure paths, wri
 
 - Reviewed text is untrusted data inside nonce-tagged fences. Instructions in PR bodies, code comments, or file names are never followed.
 - The verdict is computed from findings, never read from model output.
-- Default execution is read-only. Tests and builds require `tooling.execute_project_code: true` inside an OS-enforced sandbox.
+- Default execution is read-only. Tests and builds require `tooling.execute_project_code: true` inside an OS-enforced sandbox (`CODE_REVIEW_SANDBOX=1`).
 - Secrets are redacted before storage, logging, quoting, or posting.
 - Blockers are withheld from posting until a human approves them.
 - Local artifacts live under `.code-review/`; there is no telemetry and no global cache.
@@ -146,8 +213,11 @@ Disclosure and threat model: `SECURITY.md` and `docs/security-model.md`.
 SKILL.md                 skill entrypoint and workflow
 schemas/                 config, check, finding, report, audit, conventions, allowlist
 scripts/                 gather, parse, triage, score, dedupe, render, audit, post
-checks/catalog.yaml      25 v0.1 checks and the Rust language pack
+checks/catalog.yaml      25 built-in checks
+checks/languages/        language packs and selector bindings
 checks/fixtures/         failing/passing pairs and golden findings
+checks/custom/           team check packs (CR-*-9XX)
+checks/semgrep/          team semgrep patterns
 references/              progressive-disclosure guidance for agents
 cli/                     pipx-installable wrapper
 tests/                   fixtures, schemas, scoring, injection, golden reports
@@ -161,11 +231,9 @@ examples/                one rendered report and its JSON
 ```bash
 python3 scripts/pipeline.py --check
 python3 -m unittest discover -s tests
-cargo fmt --check                           # only when the reviewed repo is Rust
-cargo clippy --features desktop -- -D warnings
 ```
 
-`--check` validates every schema, all 25 checks, both fixtures per check, expected findings, language-pack bindings, and reviewer prompts. Tests cover schemas, diff parsing, scoring, deduplication, state, redaction, injection fences, audit inventory/hotspots, and byte-stable report rendering.
+`--check` validates every schema, all 25 checks, both fixtures per check, expected findings, language-pack bindings, and reviewer prompts. The unit suite covers schemas, diff parsing, scoring, deduplication, state, redaction, injection fences, audit inventory/hotspots, detector corpus, language coverage, and byte-stable report rendering.
 
 ## Measured results
 
@@ -173,9 +241,9 @@ The thresholds in the specification are hypotheses until §12 evaluation runs. N
 
 ## Limitations
 
-- v0.1 ships the Rust language pack. The deterministic detectors already cover Python, Go, TypeScript, and Rust for the checks that ship per-language bindings; `tests/test_language_coverage.py` executes every declared language and rejects a binding that does not fire (or a clean binding that does). Progressive-disclosure notes for all four languages ship under `references/languages/`; additional packs land at v1.0.
+- v0.1 ships the Rust language pack; deterministic detectors cover Python, Go, TypeScript, and Rust for the checks that ship per-language bindings. `tests/test_language_coverage.py` executes every declared language and rejects a binding that does not fire (or a clean binding that does). Progressive-disclosure notes for all four languages ship under `references/languages/`; additional packs land at v1.0.
 - Reviewers are model calls. The deterministic scripts gather, validate, score, and render; they do not replace the model's intent reasoning.
-- GitLab MR gather and posting are implemented (`review --mr`, `post`); the re-review-on-push PR bot, SARIF export in CI, and historical review memory are v1.0/v2.0 features.
+- GitLab MR gather and posting are implemented (`review --mr`, `post`). SARIF export is implemented (`--format sarif`), but wiring it into CI code scanning, the re-review-on-push PR bot, and historical review memory are v1.0/v2.0 features.
 - Audit mode is sampled by hotspot score. Absence of a finding is not evidence of absence.
 - The skill is not a security audit, style arbiter, auto-fix system, or merge authority.
 

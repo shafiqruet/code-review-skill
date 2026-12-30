@@ -121,11 +121,11 @@ output.
 
 | CLI | Config |
 |---|---|
-| `review 412` or a PR URL | `target.kind: pr`, `target.pr` |
+| `review --pr 412`, `review --target 412`, or a PR URL | `target.kind: pr`, `target.pr` |
 | `review --base origin/main --head HEAD` | `target.kind: branch` |
-| `review --commit-range a1b2c3d..HEAD` | `target.kind: commit_range` |
+| `review --commit-range a1b2c3d..HEAD` or `review --target a1b2c3d..HEAD` | `target.kind: commit_range` |
 | `review --staged` | `target.kind: staged` |
-| `review !87` or an MR URL | `target.kind: mr` |
+| `review --mr 87` or an MR URL | `target.kind: mr`, `target.mr` |
 
 A `branch` target requires a clean working tree; pass `--allow-dirty` to review the dirty tree and record `dirty_tree: true`. A `staged` target inverts the requirement: the index is the only delta.
 
@@ -148,7 +148,7 @@ Inline suppression uses the marker on the line or the line above: `// code-revie
 
 ## Modes
 
-`full` (default), `deterministic` (v1.0: tool evidence only), `explain` (full run plus `dropped.jsonl`), and `audit`. `--dry-run` writes artifacts and prints the posting payload without sending it.
+`full` (default), `explain` (full run plus `dropped.jsonl`), and `audit`. `--dry-run` writes artifacts and prints the posting payload without sending it. `--auto-verify` runs the structural verifier for pending candidates without executing code.
 
 ## State and artifacts
 

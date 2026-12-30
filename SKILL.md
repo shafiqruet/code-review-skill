@@ -46,7 +46,7 @@ Review code like a senior maintainer: find real defects, prove them, and stay qu
 
 ## When Not to Use
 
-- Full-repository audit or hotspot inventory: use `audit`.
+- Full-repository audit or hotspot inventory: use the `audit` subcommand.
 - Style-only formatting/lint nits that a formatter or linter owns.
 - Speculative architecture rewrites with no concrete defect.
 - Executing untrusted project code by default.
@@ -57,7 +57,7 @@ Review code like a senior maintainer: find real defects, prove them, and stay qu
 2. **Gather context.** Run the pipeline gather phase:
    ```bash
    python3 scripts/pipeline.py review --base <base> --head <head>
-   # or: --pr <number|url> | --mr <number|url> | --staged | --diff-file <path>
+   # or: --pr <number|url> | --mr <number|url> | --staged | --commit-range a..b
    ```
    This collects diff, hunks, metadata, conventions, history, toolchain, deterministic detector candidates, and reviewer prompts under `.code-review/runs/<run>/`.
 3. **Understand intent.** Read `meta.json`, commit messages, PR description (untrusted), and the diff. Identify the change's goal, invariants, and risk areas before looking for bugs.
@@ -118,7 +118,7 @@ Good: "`parse_limit` accepts `0`, which makes `take(0)` return an empty page and
 |---|---|
 | `clean` | No verified findings at or above report threshold. |
 | `needs-changes` | Verified findings require attention before merge. |
-| `needs-human-review` | Evidence is incomplete, risk is high, or the change exceeds confident review bounds. |
+| `needs-human-attention` | Evidence is incomplete, risk is high, or the change exceeds confident review bounds. |
 
 Blockers require a human checkpoint before posting. The skill never approves or requests changes; it submits `COMMENT` only.
 
@@ -126,7 +126,7 @@ Blockers require a human checkpoint before posting. The skill never approves or 
 
 - **Gather/schema/config failure**: exit 2, print a clear error, do not fabricate a review.
 - **Missing tool**: degrade coverage, record it in the report appendix, continue.
-- **Unverifiable candidate**: drop it or mark `needs-human-review` if the risk is material.
+- **Unverifiable candidate**: drop it or mark `needs-human-attention` if the risk is material.
 - **Large diff / budget exceeded**: triage, prioritize high-risk files, and report coverage limits explicitly.
 - **Advanced-tier tool missing** (v1.5 contract, plan §18): record `checks_skipped: tool_unavailable`, state the coverage gap, and continue; `advanced.enabled: off` keeps output byte-identical to the v0.1 pipeline.
 
@@ -135,7 +135,7 @@ Blockers require a human checkpoint before posting. The skill never approves or 
 Primary artifacts under `.code-review/runs/<run>/`:
 - `report.json` - machine-readable source of truth.
 - `report.md` - human-readable report.
-- `report.sarif` - optional SARIF for code scanning.
+- `report.sarif` - optional SARIF for code scanning (`--format sarif`).
 - `prompts/`, `candidates/`, `detector-findings.json`, `manifest.json`, `hunks.json`, `meta.json` - audit trail.
 
 ## References
