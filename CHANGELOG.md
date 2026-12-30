@@ -4,6 +4,11 @@ Skill and check-pack versions are tracked separately. Semver applies to each.
 
 ## Unreleased
 
+- Added repository hygiene tests that fail on high-confidence secrets in tracked
+  files or commit messages (cloud keys, GitHub/GitLab/Slack/model tokens, JWTs,
+  private keys, credentialed connection strings, Bearer tokens), with an
+  allowlist for the deliberate redaction-test fixtures.
+
 - `install.sh` now defaults to the current project (`.claude/skills/code-review`),
   supports `--personal`, and `--package` to create a ready-to-move `code-review/`
   folder. It refuses to install into the skill repository itself.
