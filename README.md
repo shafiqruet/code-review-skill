@@ -37,6 +37,7 @@ Other forms:
 ```bash
 ./install.sh /path/to/project        # install into a specific project
 ./install.sh --personal              # install into ~/.claude/skills/code-review
+./install.sh --pi                    # install into ~/.agents/skills/code-review (Pi global)
 ```
 
 The skill is versioned with the repository and reviewed like code. Python 3.10+, git 2.30+, and `gh` 2.40+ (for GitHub PR targets) are required. `glab` is required only for GitLab MR targets. `PyYAML` is the only required third-party package; `jsonschema` is optional because the bundle ships a small validator.
@@ -44,8 +45,11 @@ The skill is versioned with the repository and reviewed like code. Python 3.10+,
 ### Personal skill
 
 ```bash
-./install.sh --personal
+./install.sh --personal   # Claude Code: ~/.claude/skills/code-review
+./install.sh --pi         # Pi: ~/.agents/skills/code-review
 ```
+
+Installed skills run the pipeline by absolute path from the reviewed repository root. In `SKILL.md`, `SKILL_DIR` is the directory containing the skill; do not assume `scripts/pipeline.py` exists in the reviewed project.
 
 ### What is in this repository
 

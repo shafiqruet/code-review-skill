@@ -49,7 +49,7 @@ Unavailable sandbox means no execution. The run reports the missing capability a
 
 ## Secrets
 
-Redaction runs on every string that leaves a phase: private keys, AWS keys, GitHub/GitLab tokens, Slack tokens, JWTs, and `password|secret|api_key|token = "..."` assignments. A redacted finding keeps its location and mechanism and quotes `[REDACTED:<kind>]`. The appendix counts redactions without values. A secret in the diff is a `security_smell` finding at `major`, with the value redacted, and the file is treated as compromised in the summary.
+Redaction runs on every string that leaves a phase: private keys, AWS keys, GitHub/GitLab tokens, Slack tokens, JWTs, model/Google API keys, Bearer tokens, credentialed connection strings, and `password|secret|api_key|token = "..."` assignments. A redacted finding keeps its location and mechanism and quotes `[REDACTED:<kind>]`. The appendix counts redactions without values. A secret in the diff is a `security_smell` finding at `major`, with the value redacted, and the file is treated as compromised in the summary.
 
 ## Posting
 

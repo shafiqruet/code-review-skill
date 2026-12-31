@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import posixpath
 import re
 import subprocess
 from pathlib import Path
@@ -317,6 +318,23 @@ def _read_at(repo: Path, sha: str, path: str) -> str | None:
     return proc.stdout
 
 
+def _import_paths(path: str, imported: str) -> list[str]:
+    """Resolve an ``@import`` target without stripping leading dots from names."""
+    imported = imported.strip().replace("\\", "/")
+    if not imported or imported.startswith("/"):
+        return []
+    if imported.startswith(("./", "../")):
+        base = posixpath.dirname(path)
+        candidate = posixpath.normpath(posixpath.join(base, imported))
+        return [] if candidate == ".." or candidate.startswith("../") else [candidate]
+    candidates = [posixpath.normpath(imported)]
+    if "/" in path:
+        relative = posixpath.normpath(posixpath.join(posixpath.dirname(path), imported))
+        if relative not in candidates and relative != ".." and not relative.startswith("../"):
+            candidates.append(relative)
+    return [candidate for candidate in candidates if candidate != ".." and not candidate.startswith("../")]
+
+
 def _resolve_imports(repo: Path, sha: str, path: str, text: str, seen: set[str]) -> list[tuple[str, str]]:
     """Return [(path, text)] for @import lines, recursively."""
     out: list[tuple[str, str]] = []
@@ -327,13 +345,13 @@ def _resolve_imports(repo: Path, sha: str, path: str, text: str, seen: set[str])
         match = re.match(r"^\s*@([^\s]+)\s*$", line)
         if not match:
             continue
-        imported = match.group(1)
-        imported = imported.lstrip("./")
-        imported_text = _read_at(repo, sha, imported)
-        if imported_text is None:
-            continue
-        out.append((imported, imported_text))
-        out.extend(_resolve_imports(repo, sha, imported, imported_text, seen))
+        for imported in _import_paths(path, match.group(1)):
+            imported_text = _read_at(repo, sha, imported)
+            if imported_text is None:
+                continue
+            out.append((imported, imported_text))
+            out.extend(_resolve_imports(repo, sha, imported, imported_text, seen))
+            break
     return out
 
 

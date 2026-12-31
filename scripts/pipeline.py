@@ -767,11 +767,11 @@ def cmd_review(args: argparse.Namespace) -> int:
         "# Review prompts are ready\n\n"
         f"Run the {len(prompts)} prompt(s) in `{run_dir / 'prompts'}` with the host model, "
         "write each JSON response to `candidates/<reviewer>-<chunk_id>.json`, then run:\n\n"
-        f"    python3 scripts/pipeline.py finish --run {manifest['run_id']}\n",
+        f'    python3 "{Path(__file__).resolve()}" finish --repo "{repo}" --run {manifest["run_id"]}\n',
     )
     print(
         f"gathered {len(gathered['files'])} changed files; wrote {len(prompts)} reviewer prompts to "
-        f"{run_dir / 'prompts'}. Next: python3 scripts/pipeline.py finish --run {manifest['run_id']}"
+        f"{run_dir / 'prompts'}. Next: python3 \"{Path(__file__).resolve()}\" finish --repo \"{repo}\" --run {manifest['run_id']}"
     )
     return EXIT_OK
 
@@ -837,7 +837,9 @@ def cmd_audit(args: argparse.Namespace) -> int:
     errors: list[dict[str, Any]] = []
     if args.candidates:
         candidates = _load_candidates(args.candidates)
+        head_sha = git(["rev-parse", "HEAD"], repo).stdout.strip() or "0" * 40
         prepared = []
+        quote_matches: dict[str, bool] = {}
         for candidate in candidates:
             candidate.setdefault("scope", "repo")
             candidate.setdefault("convention_citation", None)
@@ -845,7 +847,21 @@ def cmd_audit(args: argparse.Namespace) -> int:
             candidate.setdefault("verifier", {"outcome": "pending", "strength": 0.0, "notes": ""})
             candidate.setdefault("suggested_fix", {"summary": "Apply the fix described above.", "patch": None})
             candidate.setdefault("created_at", now_utc())
+            location = candidate.setdefault("location", {})
+            location.setdefault("side", "RIGHT")
+            if not location.get("line_end"):
+                location["line_end"] = location.get("line_start", 1)
+            if not location.get("commit_sha"):
+                location["commit_sha"] = head_sha
+            if not candidate.get("anchor") or candidate.get("anchor") == "file-root":
+                try:
+                    content = ensure_within(location.get("file", ""), repo).read_text(encoding="utf-8")
+                    candidate["anchor"], _start = symbol_anchor(content, int(location.get("line_start", 1)))
+                except Exception:  # noqa: BLE001 - an approximate anchor is not evidence
+                    candidate["anchor"] = "file-root"
             candidate = ensure_fingerprint(candidate)
+            quote_errors = validate_quote(candidate, repo, None, staged=False)
+            quote_matches[candidate["fingerprint"]] = not quote_errors
             prepared.append(candidate)
         context = {
             "repo": str(repo),
@@ -855,10 +871,12 @@ def cmd_audit(args: argparse.Namespace) -> int:
             "history": {},
             "risk_by_path": {},
             "risk_tier": "high",
-            "confidence_floor": config["severity"]["confidence"]["report_at"],
+            # Audit reports every verified finding; the diff-mode report floor
+            # would drop candidates that have no tool corroboration or history.
+            "confidence_floor": 0.0,
             "state": {},
             "duplicate_fingerprints": set(),
-            "quote_matches": {},
+            "quote_matches": quote_matches,
             "context_read": True,
         }
         scored = score_candidates(prepared, context, {entry["id"]: entry for entry in catalog_list})

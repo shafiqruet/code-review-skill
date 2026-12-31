@@ -227,10 +227,11 @@ def _post_gitlab(report: dict[str, Any], repo: Path, run_dir: Path, payload: dic
             summary_id = response_id
         elif fingerprint:
             finding_ids[fingerprint] = response_id
-    ledger[summary_key] = {
-        "comment_id": summary_id,
-        "posted_at": report["run"]["finished_at"],
-    }
+    if not already_summary:
+        ledger[summary_key] = {
+            "comment_id": summary_id,
+            "posted_at": report["run"]["finished_at"],
+        }
     for finding in report["findings"]:
         if finding.get("displayed") and finding["fingerprint"] in finding_ids:
             ledger[finding["fingerprint"]] = {
@@ -273,6 +274,11 @@ def post_review(
     slug = _repo_slug(repo)
     ledger = read_json(_ledger_path(run_dir)) if _ledger_path(run_dir).exists() else {}
     fingerprint_markers = {key for key in ledger if key.startswith("sha256:")}
+    new_fingerprints = {
+        finding["fingerprint"]
+        for finding in report["findings"]
+        if finding.get("displayed") and finding["fingerprint"] not in fingerprint_markers
+    }
     summary_key = _summary_key(report)
     already_summary = summary_key in ledger
     payload["comments"] = [
@@ -310,12 +316,13 @@ def post_review(
         response = json.loads(proc.stdout)
     except json.JSONDecodeError:
         response = {}
-    ledger[summary_key] = {
-        "comment_id": response.get("id"),
-        "posted_at": report["run"]["finished_at"],
-    }
+    if not already_summary:
+        ledger[summary_key] = {
+            "comment_id": response.get("id"),
+            "posted_at": report["run"]["finished_at"],
+        }
     for finding in report["findings"]:
-        if finding.get("displayed"):
+        if finding.get("displayed") and finding["fingerprint"] in new_fingerprints:
             ledger[finding["fingerprint"]] = {
                 "comment_id": response.get("id"),
                 "posted_at": report["run"]["finished_at"],

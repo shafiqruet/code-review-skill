@@ -175,6 +175,41 @@ class PipelineTests(unittest.TestCase):
             )
             self.assertEqual([], conventions["rules"])
 
+    def test_convention_imports_resolve_dot_claude_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            make_branch_repo(
+                repo,
+                "pub fn value() -> u32 { 1 }\n",
+                "pub fn value() -> u32 { 2 }\n",
+                agents="@.claude/extra/security.md\n",
+            )
+            rules_dir = repo / ".claude" / "extra"
+            rules_dir.mkdir(parents=True)
+            (rules_dir / "security.md").write_text(
+                "# Security\n\n- Never log secrets.\n", encoding="utf-8"
+            )
+            import subprocess
+
+            subprocess.run(["git", "add", "."], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-qm", "docs: rules"], cwd=repo, check=True)
+            base = subprocess.run(
+                ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+            ).stdout.strip()
+            (repo / "src/lib.rs").write_text("pub fn value() -> u32 { 3 }\n", encoding="utf-8")
+            subprocess.run(["git", "commit", "-qam", "feat: change"], cwd=repo, check=True)
+            conventions = discover_conventions(repo, base, ["src/lib.rs"], default_config())
+            self.assertTrue(
+                any(rule["file"] == ".claude/extra/security.md" for rule in conventions["rules"])
+            )
+            self.assertTrue(
+                any(
+                    source["path"] == ".claude/extra/security.md"
+                    and source["imported_from"] == ["AGENTS.md"]
+                    for source in conventions["sources"]
+                )
+            )
+
     def test_triage_selects_reviewers_and_orders_chunks(self):
         with tempfile.TemporaryDirectory() as directory:
             repo = Path(directory)

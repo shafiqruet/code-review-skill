@@ -4,13 +4,18 @@ from pathlib import Path
 from support import ROOT
 
 from config import default_config
-from validate import check_all, validate_catalog, validate_named
+from validate import check_all, validate_catalog, validate_instance, validate_named
 
 
 class SchemaTests(unittest.TestCase):
     def test_check_suite_is_green(self):
         errors = check_all()
         self.assertEqual([], errors)
+
+    def test_validator_rejects_invalid_uri_format(self):
+        errors = validate_instance("not a uri", {"type": "string", "format": "uri"})
+        self.assertTrue(errors)
+        self.assertEqual([], validate_instance("https://example.com/a", {"type": "string", "format": "uri"}))
 
     def test_default_config_validates(self):
         config = default_config()

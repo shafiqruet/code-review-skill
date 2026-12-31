@@ -90,6 +90,28 @@ def nearest_manifest(repo: str | Path, path: str) -> tuple[Path | None, str | No
     return None, None
 
 
+def _commands_section(text: str) -> str:
+    """Return the body under a ``Commands`` heading, stopping at the next heading."""
+    lines = text.split("\n")
+    start = None
+    level = 0
+    for index, line in enumerate(lines):
+        match = re.match(r"^(#{1,6})\s+Commands\b", line.strip(), re.IGNORECASE)
+        if match:
+            start = index + 1
+            level = len(match.group(1))
+            break
+    if start is None:
+        return text
+    end = len(lines)
+    for index in range(start, len(lines)):
+        match = re.match(r"^(#{1,6})\s+", lines[index].strip())
+        if match and len(match.group(1)) <= level:
+            end = index
+            break
+    return "\n".join(lines[start:end])
+
+
 def _parse_agents_commands(repo: str | Path) -> dict[str, str]:
     """Read commands declared in AGENTS.md or CLAUDE.md.
 
@@ -102,13 +124,29 @@ def _parse_agents_commands(repo: str | Path) -> dict[str, str]:
         if not path.exists():
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
-        section = text.split("## Commands", 1)[-1] if "## Commands" in text else text
-        section = section.split("\n## ", 1)[0]
+        section = _commands_section(text)
         for line in section.split("\n"):
             stripped = line.strip()
             if not stripped or stripped.startswith("#"):
                 continue
-            if not (stripped.startswith("cargo ") or stripped.startswith("pytest") or stripped.startswith("npm ") or stripped.startswith("npx ") or stripped.startswith("go ")):
+            prefixes = (
+                "cargo ",
+                "pytest",
+                "python -m pytest",
+                "python3 -m pytest",
+                "python -m unittest",
+                "python3 -m unittest",
+                "npm ",
+                "npx ",
+                "go ",
+                "gofmt ",
+                "ruff ",
+                "mypy ",
+                "tsc ",
+                "eslint ",
+                "golangci-lint ",
+            )
+            if not stripped.startswith(prefixes):
                 continue
             if "fmt" in stripped or "format" in stripped:
                 commands.setdefault("format_check", stripped)
@@ -140,7 +178,7 @@ def _probe(args: list[str], cwd: str | Path) -> tuple[bool, str]:
     version_match = re.search(r"\d+\.\d+[^\s]*", output)
     version = version_match.group(0) if version_match else ""
     # gofmt exits nonzero for -h; the binary being present is the signal.
-    available = proc.returncode == 0 or bool(version)
+    available = proc.returncode == 0 or bool(version) or executable == "gofmt"
     return available, version
 
 

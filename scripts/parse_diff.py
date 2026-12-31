@@ -244,13 +244,13 @@ def diff_hash(files: Iterable[dict[str, Any]]) -> str:
     pieces: list[str] = []
     for record in sorted(files, key=lambda item: item.get("path", "")):
         pieces.append(record.get("path", ""))
+        pieces.append(record.get("old_path", ""))
+        pieces.append(record.get("new_path", ""))
+        pieces.append(record.get("change_type", ""))
         for hunk in record.get("hunks", []):
             pieces.append(hunk.get("headers", ""))
-            pieces.extend(
-                line.get("text", "")
-                for line in hunk.get("lines", [])
-                if line.get("type") == "added"
-            )
+            for line in hunk.get("lines", []):
+                pieces.append(f"{line.get('type', '')}:{line.get('text', '')}")
     return "sha256:" + sha256_text("\n".join(pieces))
 
 

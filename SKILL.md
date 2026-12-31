@@ -1,11 +1,12 @@
 ---
 name: code-review
 description: >
-  Review a PR, branch, commit range, diff, or staged changes and produce only
-  verified, high-signal findings. Use when asked to "review this PR", "review my
-  changes", "check this diff", "code review", "pre-review my branch", "audit this
-  PR", "what's wrong with this diff", or "is this ready to merge". Do not use for
-  full-repo audits (use /audit), style-only nitpicks, or speculative rewrites.
+  Review a PR, branch, commit range, diff, staged changes, or a whole repository
+  and produce only verified, high-signal findings. Use when asked to "review this
+  PR", "review my changes", "check this diff", "code review", "pre-review my
+  branch", "audit this PR", "audit this codebase", "review this codebase",
+  "full-repo audit", "what's wrong with this diff", or "is this ready to merge".
+  Do not use for style-only nitpicks or speculative rewrites.
 allowed-tools:
   - Read(*)
   - Grep(*)
@@ -14,8 +15,8 @@ allowed-tools:
   - Bash(rg:*)
   - Bash(gh pr:*)
   - Bash(gh api:*)
-  - Bash(python:scripts/*)
-  - Bash(python3:scripts/*)
+  - Bash(python:*)
+  - Bash(python3:*)
   - Bash(cargo:clippy)
   - Bash(cargo:test --no-run)
   - Bash(cargo:check)
@@ -43,20 +44,31 @@ Review code like a senior maintainer: find real defects, prove them, and stay qu
 - PR, branch, commit range, staged, or unstaged diff review.
 - Pre-merge readiness check.
 - "What's risky here?" / "Find bugs in this change."
+- "Audit this codebase" / "review this codebase" / full-repository audit or hotspot inventory: use the `audit` workflow below.
 
 ## When Not to Use
 
-- Full-repository audit or hotspot inventory: use the `audit` subcommand.
 - Style-only formatting/lint nits that a formatter or linter owns.
 - Speculative architecture rewrites with no concrete defect.
 - Executing untrusted project code by default.
+
+## Running the Pipeline
+
+`SKILL_DIR` is the absolute path to the directory containing this `SKILL.md` (the harness provides the skill path). Run pipeline commands from the repository root being reviewed, and invoke the pipeline by its absolute path:
+
+```bash
+SKILL_DIR="/absolute/path/to/code-review"
+python3 "$SKILL_DIR/scripts/pipeline.py" ...
+```
+
+Do not assume `scripts/pipeline.py` exists in the reviewed repository. Paths under `references/`, `checks/`, `schemas/`, and `scripts/` are relative to `SKILL_DIR`.
 
 ## Workflow
 
 1. **Map the target.** Determine what is being reviewed: PR number/URL, MR number/URL, base..head, staged, or working tree. Do not guess.
 2. **Gather context.** Run the pipeline gather phase:
    ```bash
-   python3 scripts/pipeline.py review --base <base> --head <head>
+   python3 "$SKILL_DIR/scripts/pipeline.py" review --base <base> --head <head>
    # or: --pr <number|url> | --mr <number|url> | --staged | --commit-range a..b
    ```
    This collects diff, hunks, metadata, conventions, history, toolchain, deterministic detector candidates, and reviewer prompts under `.code-review/runs/<run>/`.
@@ -66,10 +78,28 @@ Review code like a senior maintainer: find real defects, prove them, and stay qu
 6. **Verify adversarially.** For each candidate, try to disprove it: Is the quote real? Is the line changed? Is there a guard elsewhere? Is the trigger reachable? Is the behavior intended? Only confirmed candidates survive.
 7. **Finish and render.** Write candidates to `candidates/` and run:
    ```bash
-   python3 scripts/pipeline.py finish --run <run_id> --candidates candidates/
+   python3 "$SKILL_DIR/scripts/pipeline.py" finish --run <run_id> --candidates candidates/
    ```
    The pipeline validates citations, applies scoring/gates/dedupe/caps, and renders `report.json`, `report.md`, and `report.sarif`.
 8. **Report honestly.** If no findings survive, say so clearly and summarize residual risk/coverage gaps. Do not pad.
+
+## Audit Workflow (whole repository)
+
+When the user asks to audit or review the whole codebase, do not perform an ad-hoc manual review. Load this skill and run the pipeline's audit mode:
+
+1. **Inventory and rank.** Run:
+   ```bash
+   python3 "$SKILL_DIR/scripts/pipeline.py" audit --root . --budget-files 120 --time 90m --format markdown
+   ```
+   This writes `inventory.json`, `hotspots.json`, and a run directory under `.code-review/runs/<run_id>/`. Read `hotspots.json` for the ranked files and `inventory.json` for coverage.
+2. **Review the hotspots.** Read the selected files end to end, using `references/reviewer-prompts/` and the check catalog. The trigger condition is "present in the file", not "introduced by the diff". Pre-existing defects are in scope.
+3. **Draft candidates.** Write candidates to a directory (for example `candidates/`). Each candidate uses the same finding contract as diff mode, with `scope: "repo"`, `location.side: "RIGHT"`, `location.commit_sha` set to `HEAD`, a `code_quote` copied byte-for-byte from the cited lines, and a `verifier` block. Verify adversarially before setting `verifier.outcome: "confirmed"`; pending or refuted candidates are suppressed.
+4. **Score and render.** Run:
+   ```bash
+   python3 "$SKILL_DIR/scripts/pipeline.py" audit --root . --candidates candidates/ --min-severity minor --format markdown
+   ```
+   The pipeline validates every citation, scores confidence, groups findings into High/Medium/Low, and writes `AUDIT_REPORT.md` and `audit-report.json`. Without `--candidates` the audit reports zero findings.
+5. **Report from the artifacts.** Present the pipeline's `AUDIT_REPORT.md` summary, coverage, and limits. Do not substitute a manual review for the scored report. Write the baseline only after human approval (`--write-baseline`).
 
 ## Hard Rules
 
@@ -116,7 +146,7 @@ Good: "`parse_limit` accepts `0`, which makes `take(0)` return an empty page and
 
 | Verdict | Meaning |
 |---|---|
-| `clean` | No verified findings at or above report threshold. |
+| `approve-ready` | No verified findings at or above report threshold. |
 | `needs-changes` | Verified findings require attention before merge. |
 | `needs-human-attention` | Evidence is incomplete, risk is high, or the change exceeds confident review bounds. |
 
@@ -137,6 +167,7 @@ Primary artifacts under `.code-review/runs/<run>/`:
 - `report.md` - human-readable report.
 - `report.sarif` - optional SARIF for code scanning (`--format sarif`).
 - `prompts/`, `candidates/`, `detector-findings.json`, `manifest.json`, `hunks.json`, `meta.json` - audit trail.
+- Audit runs also write `inventory.json`, `hotspots.json`, `AUDIT_REPORT.md`, and `audit-report.json`.
 
 ## References
 

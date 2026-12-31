@@ -102,6 +102,22 @@ class RepositoryHygieneTests(unittest.TestCase):
             self.assertFalse((dest / ".scratch").exists())
             self.assertFalse((dest / "__pycache__").exists())
 
+    def test_install_pi_mode_installs_into_agents_skills(self) -> None:
+        with tempfile.TemporaryDirectory() as home:
+            env = dict(__import__("os").environ, HOME=home)
+            proc = subprocess.run(
+                ["bash", str(ROOT / "install.sh"), "--pi"],
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            self.assertEqual(0, proc.returncode, proc.stderr)
+            dest = Path(home) / ".agents" / "skills" / "code-review"
+            self.assertTrue((dest / "SKILL.md").is_file())
+            self.assertTrue((dest / "scripts" / "pipeline.py").is_file())
+            self.assertFalse((dest / ".git").exists())
+            self.assertFalse((dest / ".claude").exists())
+
     def test_install_package_creates_ready_to_move_folder(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             proc = subprocess.run(

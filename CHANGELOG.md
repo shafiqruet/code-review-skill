@@ -4,6 +4,44 @@ Skill and check-pack versions are tracked separately. Semver applies to each.
 
 ## Unreleased
 
+- **Audit hotspot and inventory fixes.** Audit inventory now skips ephemeral and
+  local-only directories (`.scratch`, `.claude`, `.agents`, `.pytest_cache`,
+  `.venv`, `node_modules`, caches, and build output) instead of counting them as
+  source. Hotspot `test_gap` now recognizes `test_<stem>`, `<stem>_test`, and
+  `*_<stem>` test files, so covered files no longer receive a false test-gap
+  penalty.
+- **Installed-skill path handling.** `SKILL.md` now documents `SKILL_DIR` and
+  invokes the pipeline by absolute path from the reviewed repository root, so a
+  skill installed under `.claude/skills/code-review` or `~/.agents/skills` works
+  in another project. Review output and `PENDING.md` print the resolved pipeline
+  path and `--repo` argument.
+- **Pi global install.** `install.sh --pi` installs to
+  `~/.agents/skills/code-review`; `--personal` remains Claude Code's
+  `~/.claude/skills/code-review`.
+- **Convention imports and diff identity.** `@import` paths now preserve leading
+  dots (`.claude/...`) and resolve `./`/`../` relative to the importing file
+  instead of stripping every leading dot. `diff_hash` now includes removed and
+  context lines, paths, and change type, so diffs that differ only in removed
+  lines no longer share an identity.
+- **Skill contract consistency.** `SKILL.md` now uses the report schema's
+  `approve-ready` verdict name and permits the absolute-path Python invocation
+  used by installed skills.
+- **Toolchain and schema validation.** `AGENTS.md`/`CLAUDE.md` command parsing
+  now recognizes Python/JS/Go linters and typecheckers (`ruff`, `mypy`, `tsc`,
+  `eslint`, `gofmt`, `golangci-lint`, `python -m pytest/unittest`), and a present
+  `gofmt` binary is treated as available even though `gofmt -h` exits nonzero.
+  The dependency-free schema validator now enforces `format: uri`.
+- **Install hygiene.** `install.sh` excludes `.agents`, `.mypy_cache`,
+  `.ruff_cache`, `.tox`, `.venv`, `venv`, `node_modules`, coverage output, and
+  frontend caches in addition to VCS and local Claude state.
+- **Posting ledger integrity.** GitHub and GitLab posting no longer overwrite an
+  existing summary comment id or an already-posted finding's comment id when a
+  later run adds only new findings. `AGENTS.md`/`CLAUDE.md` command discovery now
+  stops at the next heading instead of scanning later sections.
+- **Redaction coverage.** Report/prompt redaction now also catches model API keys
+  (`sk-...`), Google API keys, Bearer tokens, and credentialed database/AMQP
+  connection strings; GitHub token matching accepts lengths above 36.
+
 - Added repository hygiene tests that fail on high-confidence secrets in tracked
   files or commit messages (cloud keys, GitHub/GitLab/Slack/model tokens, JWTs,
   private keys, credentialed connection strings, Bearer tokens), with an

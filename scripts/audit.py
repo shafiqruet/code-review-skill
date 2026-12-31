@@ -25,7 +25,31 @@ from dedupe import ensure_fingerprint
 from render_report import public_finding
 from validate import validate_named
 
-SKIP_DIRS = {".git", ".code-review", "node_modules", "vendor", "third_party", "target", "dist", "build", "__pycache__"}
+SKIP_DIRS = {
+    ".git",
+    ".code-review",
+    ".scratch",
+    ".claude",
+    ".agents",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".tox",
+    ".venv",
+    "venv",
+    "node_modules",
+    "vendor",
+    "third_party",
+    "target",
+    "dist",
+    "build",
+    "__pycache__",
+    "coverage",
+    "htmlcov",
+    ".next",
+    ".nuxt",
+    ".cache",
+}
 SOURCE_SUFFIXES = {".rs", ".ts", ".tsx", ".js", ".jsx", ".py", ".go", ".java", ".cs", ".kt", ".swift", ".php", ".rb", ".c", ".h", ".cc", ".cpp", ".zig", ".dart"}
 
 
@@ -144,9 +168,15 @@ def hotspot_scores(
         else:
             references = []
         fan_in[path] = float(min(50, len(references)))
+        stem_lower = stem.lower()
         has_test = any(
             other.get("classification") == "test"
-            and Path(other["path"]).stem.startswith(stem)
+            and (
+                Path(other["path"]).stem.lower() == stem_lower
+                or Path(other["path"]).stem.lower() == f"test_{stem_lower}"
+                or Path(other["path"]).stem.lower() == f"{stem_lower}_test"
+                or Path(other["path"]).stem.lower().endswith(f"_{stem_lower}")
+            )
             for other in inv["files"]
         )
         test_gap[path] = 0.0 if has_test else 1.0

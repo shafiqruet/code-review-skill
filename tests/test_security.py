@@ -16,6 +16,20 @@ class SecurityTests(unittest.TestCase):
         self.assertGreaterEqual(count, 3)
         self.assertNotIn("supersecretvalue", cleaned)
 
+    def test_redacts_model_google_bearer_and_connection_secrets(self):
+        text = (
+            "sk-" + "a" * 24 + " "
+            "AIza" + "b" * 35 + " "
+            "Bearer " + "c" * 24 + " "
+            "postgres://" + "user:pass@" + "example.com/db"
+        )
+        cleaned, count = redact(text)
+        self.assertIn("[REDACTED:model_key]", cleaned)
+        self.assertIn("[REDACTED:google_key]", cleaned)
+        self.assertIn("[REDACTED:bearer]", cleaned)
+        self.assertIn("[REDACTED:connection_string]", cleaned)
+        self.assertGreaterEqual(count, 4)
+
     def test_private_key_is_redacted(self):
         cleaned, count = redact("-----BEGIN RSA PRIVATE KEY-----\nsecret\n")
         self.assertEqual(1, count)

@@ -44,10 +44,19 @@ DIMENSION_CEILING = {
 SECRET_PATTERNS = [
     (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"), "[REDACTED:private_key]"),
     (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "[REDACTED:aws_key]"),
-    (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36}\b"), "[REDACTED:github_token]"),
-    (re.compile(r"\bglpat-[A-Za-z0-9_-]{20}\b"), "[REDACTED:gitlab_token]"),
+    (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}\b"), "[REDACTED:github_token]"),
+    (re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}\b"), "[REDACTED:gitlab_token]"),
     (re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b"), "[REDACTED:slack_token]"),
     (re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\."), "[REDACTED:jwt]"),
+    (re.compile(r"\bsk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}\b"), "[REDACTED:model_key]"),
+    (re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b"), "[REDACTED:google_key]"),
+    (re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._-]{20,}"), "[REDACTED:bearer]"),
+    (
+        re.compile(
+            r"(?i)\b(?:postgres|postgresql|mysql|mongodb|redis|amqp|mssql)://[^\s\"']+:[^\s\"']+@"
+        ),
+        "[REDACTED:connection_string]",
+    ),
     (
         re.compile(
             r"(?i)(password|passwd|secret|api[_-]?key|token)\s*[:=]\s*[\"'][^\"']{8,}[\"']"

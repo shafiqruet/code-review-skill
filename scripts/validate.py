@@ -181,6 +181,9 @@ def validate_instance(
                 datetime.fromisoformat(instance.replace("Z", "+00:00"))
             except ValueError:
                 errors.append(f"{path}: invalid date-time {instance!r}")
+        if schema.get("format") == "uri":
+            if not re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:[^\s]+$", instance):
+                errors.append(f"{path}: invalid uri {instance!r}")
 
     if isinstance(instance, (int, float)) and not isinstance(instance, bool):
         if "minimum" in schema and instance < schema["minimum"]:

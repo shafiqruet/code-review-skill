@@ -9,6 +9,10 @@ python3 scripts/pipeline.py audit --root . --budget-files 120 --time 90m --forma
 python3 scripts/pipeline.py audit --root . --candidates candidates/ --min-severity minor --write-baseline
 ```
 
+## Candidates
+
+`audit` does not call a model itself. The agent loads `SKILL.md`, reviews the hotspot files, and writes verified candidates to a directory; pass that directory with `--candidates`. Without `--candidates`, the audit reports zero findings. Each candidate uses the finding contract with `scope: "repo"`, `location.side: "RIGHT"`, `location.commit_sha` set to `HEAD`, a byte-matching `code_quote`, and a confirmed `verifier`. Citations are validated against the repository, and mismatched quotes are dropped. Audit mode reports every verified finding above `--min-severity`; the diff-mode confidence floor is not applied, so verified findings without tool corroboration or history still appear.
+
 ## Contract
 
 - **Opt-in only.** A PR review never expands into an audit.

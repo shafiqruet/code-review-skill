@@ -61,6 +61,11 @@ class DiffParserTests(unittest.TestCase):
         self.assertEqual(diff_hash(first), diff_hash(second))
         self.assertTrue(diff_hash(first).startswith("sha256:"))
 
+    def test_diff_hash_changes_when_removed_line_changes(self):
+        first = parse_unified_diff("--- a/x.rs\n+++ b/x.rs\n@@ -1 +1 @@\n-old\n+new\n")
+        second = parse_unified_diff("--- a/x.rs\n+++ b/x.rs\n@@ -1 +1 @@\n-other\n+new\n")
+        self.assertNotEqual(diff_hash(first), diff_hash(second))
+
     def test_changed_ranges_and_membership(self):
         files = parse_unified_diff(SAMPLE)
         ranges = changed_ranges(files, "RIGHT")

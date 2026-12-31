@@ -48,6 +48,66 @@ class GitHubPostingTests(unittest.TestCase):
             self.assertIn(report["findings"][0]["fingerprint"], ledger)
 
 
+    def test_github_ledger_preserves_existing_fingerprint_comment_id(self):
+        report, _manifest, _triage = make_report()
+        report["target"]["kind"] = "pr"
+        report["target"]["pr"] = 412
+        fingerprint = report["findings"][0]["fingerprint"]
+        with tempfile.TemporaryDirectory() as directory:
+            tmp = Path(directory)
+            init_repo(tmp)
+            git(tmp, "remote", "add", "origin", GITHUB_REMOTE)
+            run_dir = tmp / "run"
+            run_dir.mkdir()
+            (run_dir / "posted.json").write_text(
+                json.dumps({fingerprint: {"comment_id": 7, "posted_at": "2026-01-01T00:00:00Z"}}),
+                encoding="utf-8",
+            )
+
+            def fake_run(args, **kwargs):
+                if args[:3] == ["gh", "repo", "view"]:
+                    return mock.Mock(returncode=0, stdout="acme/widgets\n", stderr="")
+                return mock.Mock(returncode=0, stdout=json.dumps({"id": 99}), stderr="")
+
+            with mock.patch.object(posting, "run", side_effect=fake_run):
+                result = posting.post_review(
+                    report, tmp, run_dir, changed_lines={"src/lib.rs": {3}}, dry_run=False
+                )
+            self.assertTrue(result["posted"], result)
+            ledger = json.loads((run_dir / "posted.json").read_text(encoding="utf-8"))
+            self.assertEqual(7, ledger[fingerprint]["comment_id"])
+
+
+    def test_github_ledger_preserves_existing_summary_comment_id(self):
+        report, _manifest, _triage = make_report()
+        report["target"]["kind"] = "pr"
+        report["target"]["pr"] = 412
+        summary_key = posting._summary_key(report)
+        with tempfile.TemporaryDirectory() as directory:
+            tmp = Path(directory)
+            init_repo(tmp)
+            git(tmp, "remote", "add", "origin", GITHUB_REMOTE)
+            run_dir = tmp / "run"
+            run_dir.mkdir()
+            (run_dir / "posted.json").write_text(
+                json.dumps({summary_key: {"comment_id": 5, "posted_at": "2026-01-01T00:00:00Z"}}),
+                encoding="utf-8",
+            )
+
+            def fake_run(args, **kwargs):
+                if args[:3] == ["gh", "repo", "view"]:
+                    return mock.Mock(returncode=0, stdout="acme/widgets\n", stderr="")
+                return mock.Mock(returncode=0, stdout=json.dumps({"id": 99}), stderr="")
+
+            with mock.patch.object(posting, "run", side_effect=fake_run):
+                result = posting.post_review(
+                    report, tmp, run_dir, changed_lines={"src/lib.rs": {3}}, dry_run=False
+                )
+            self.assertTrue(result["posted"], result)
+            ledger = json.loads((run_dir / "posted.json").read_text(encoding="utf-8"))
+            self.assertEqual(5, ledger[summary_key]["comment_id"])
+
+
 class GitLabLedgerTests(unittest.TestCase):
     def test_each_finding_maps_to_its_own_discussion_id(self):
         report, _manifest, _triage = make_report()
@@ -82,6 +142,34 @@ class GitLabLedgerTests(unittest.TestCase):
             ledger = json.loads((tmp / "run" / "posted.json").read_text(encoding="utf-8"))
             ids = {ledger[item["fingerprint"]]["comment_id"] for item in report["findings"]}
             self.assertEqual(2, len(ids), f"findings share a discussion id: {ids}")
+
+
+    def test_gitlab_ledger_preserves_existing_summary_id(self):
+        report, _manifest, _triage = make_report()
+        report["target"]["kind"] = "mr"
+        report["target"]["mr"] = 7
+        summary_key = posting._summary_key(report)
+        with tempfile.TemporaryDirectory() as directory:
+            tmp = Path(directory)
+            init_repo(tmp)
+            git(tmp, "remote", "add", "origin", GITLAB_REMOTE)
+            run_dir = tmp / "run"
+            run_dir.mkdir()
+            (run_dir / "posted.json").write_text(
+                json.dumps({summary_key: {"comment_id": "old-summary", "posted_at": "2026-01-01T00:00:00Z"}}),
+                encoding="utf-8",
+            )
+
+            def fake_run(args, **kwargs):
+                return mock.Mock(returncode=0, stdout=json.dumps({"id": "disc-1"}), stderr="")
+
+            with mock.patch.object(posting, "run", side_effect=fake_run):
+                result = posting.post_review(
+                    report, tmp, run_dir, changed_lines={"src/lib.rs": {3}}, dry_run=False
+                )
+            self.assertTrue(result["posted"], result)
+            ledger = json.loads((run_dir / "posted.json").read_text(encoding="utf-8"))
+            self.assertEqual("old-summary", ledger[summary_key]["comment_id"])
 
 
 class PostCommandValidationTests(unittest.TestCase):

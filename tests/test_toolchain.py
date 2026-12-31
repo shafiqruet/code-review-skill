@@ -31,6 +31,48 @@ class ExplicitToolchainTests(unittest.TestCase):
             self.assertEqual((True, "ok"), _tool_status(tools[0], True))
 
 
+class DeclaredCommandTests(unittest.TestCase):
+    def test_agents_declared_python_commands_are_detected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            (repo / "pyproject.toml").write_text("[project]\nname = 'x'\n", encoding="utf-8")
+            (repo / "a.py").write_text("x = 1\n", encoding="utf-8")
+            (repo / "AGENTS.md").write_text(
+                "## Commands\n\n```bash\nruff check .\nmypy .\npytest -q\n```\n",
+                encoding="utf-8",
+            )
+            toolchain = detect_toolchain(repo, ["a.py"], default_config())
+            declared = toolchain["declared_commands"]
+            self.assertEqual("ruff check .", declared.get("lint"))
+            self.assertEqual("mypy .", declared.get("typecheck"))
+            self.assertEqual("pytest -q", declared.get("test"))
+
+
+    def test_commands_heading_stops_at_next_heading(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            (repo / "pyproject.toml").write_text("[project]\nname = 'x'\n", encoding="utf-8")
+            (repo / "a.py").write_text("x = 1\n", encoding="utf-8")
+            (repo / "AGENTS.md").write_text(
+                "### Commands\n\n```bash\nruff check .\n```\n\n### Rules\n\ngo test ./...\n",
+                encoding="utf-8",
+            )
+            toolchain = detect_toolchain(repo, ["a.py"], default_config())
+            declared = toolchain["declared_commands"]
+            self.assertEqual("ruff check .", declared.get("lint"))
+            self.assertNotIn("test", declared)
+
+    def test_gofmt_probe_treats_present_binary_as_available(self):
+        from detect_toolchain import _probe
+
+        proc = mock.Mock(returncode=2, stdout="", stderr="usage: gofmt [flags] [path ...]\n")
+        with mock.patch("detect_toolchain.shutil.which", return_value="/usr/bin/gofmt"), mock.patch(
+            "detect_toolchain.run", return_value=proc
+        ):
+            available, _version = _probe(["gofmt", "-h"], ".")
+        self.assertTrue(available)
+
+
 class TestCountParsingTests(unittest.TestCase):
     def test_test_runner_counts_are_parsed_as_numbers(self):
         with tempfile.TemporaryDirectory() as directory:

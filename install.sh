@@ -6,6 +6,7 @@
 #   ./install.sh                         # -> ./.claude/skills/code-review (current project)
 #   ./install.sh /path/to/project        # -> <project>/.claude/skills/code-review
 #   ./install.sh --personal              # -> ~/.claude/skills/code-review
+#   ./install.sh --pi                    # -> ~/.agents/skills/code-review (Pi global)
 #   ./install.sh --package [dir]         # -> <dir>/code-review (move it yourself)
 set -euo pipefail
 
@@ -14,7 +15,7 @@ MODE="project"
 DEST=""
 
 usage() {
-  sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  sed -n '2,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 case "${1:-}" in
@@ -25,6 +26,10 @@ case "${1:-}" in
   --personal)
     MODE="personal"
     DEST="$HOME/.claude/skills/code-review"
+    ;;
+  --pi)
+    MODE="pi"
+    DEST="$HOME/.agents/skills/code-review"
     ;;
   --package)
     MODE="package"
@@ -45,7 +50,7 @@ if [ "$MODE" != "package" ]; then
   case "$DEST" in
     "$SRC"/*)
       echo "Refusing to install into the skill repository itself: $DEST" >&2
-      echo "Run this from your project directory, or use --personal / --package." >&2
+      echo "Run this from your project directory, or use --personal / --pi / --package." >&2
       exit 1
       ;;
   esac
@@ -58,9 +63,21 @@ mkdir -p "$DEST"
 EXCLUDES=(
   ".git"
   ".claude"
+  ".agents"
   ".scratch"
   ".code-review"
   ".pytest_cache"
+  ".mypy_cache"
+  ".ruff_cache"
+  ".tox"
+  ".venv"
+  "venv"
+  "node_modules"
+  "coverage"
+  "htmlcov"
+  ".next"
+  ".nuxt"
+  ".cache"
   "__pycache__"
   "*.pyc"
 )
@@ -86,5 +103,9 @@ if [ "$MODE" = "package" ]; then
   echo "  mv \"$DEST\" /path/to/your-project/.claude/skills/code-review"
 else
   echo "Validate: python3 \"$DEST/scripts/pipeline.py\" --check"
-  echo "Then in Claude Code ask: \"review this PR\" or \"review my staged changes\""
+  if [ "$MODE" = "pi" ]; then
+    echo "Then in Pi ask: \"review this PR\" or \"audit this codebase\""
+  else
+    echo "Then in Claude Code ask: \"review this PR\" or \"review my staged changes\""
+  fi
 fi
