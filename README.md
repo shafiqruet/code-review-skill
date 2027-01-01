@@ -9,9 +9,52 @@ A code-review skill that runs the repository's own toolchain, reserves the model
 - **Bounded.** Findings are ranked, capped, and fingerprinted; every skipped path and unavailable tool is accounted for in the report appendix.
 - **Deterministic core.** 25 built-in checks with per-language detectors (Python, Go, TypeScript, Rust), schema-validated artifacts, and byte-stable reports.
 
+## Quick start
+
+1. **Install the skill into your project:**
+
+   ```bash
+   git clone https://github.com/shafiqruet/code-review-skill.git /tmp/code-review-skill
+   cd /path/to/your-project
+   /tmp/code-review-skill/install.sh
+   printf '.code-review/\n' >> .gitignore
+   python3 .claude/skills/code-review/scripts/pipeline.py --check
+   ```
+
+2. **Open your agent in the project** (Claude Code, Pi, or any agent that loads skills from the installed directory).
+
+3. **Ask for a review.** Use a prompt from the table below.
+
+That is all. `install.sh` copies the skill to `.claude/skills/code-review/` in the current project.
+
+## Which prompt should I use?
+
+| You want to… | Say this to the agent | What runs |
+|---|---|---|
+| Review a GitHub PR | `review this PR` or `review PR #412` | `review --pr 412` |
+| Review a GitLab MR | `review this merge request` or `review MR !7` | `review --mr 7` |
+| Review your branch against main | `review my branch against origin/main` | `review --base origin/main --head HEAD` |
+| Review staged changes | `review my staged changes` | `review --staged` |
+| Review a commit range | `review commits a1b2c3d..HEAD` | `review --commit-range a1b2c3d..HEAD` |
+| Review the whole codebase | `audit this codebase` | `audit --root .` |
+| Review the whole codebase (alternate wording) | `review this codebase` or `full-repo audit` | `audit --root .` |
+
+The skill also accepts `audit this PR` and `what's wrong with this diff` / `is this ready to merge`.
+
+> **Diff review vs. audit:** diff review reports only issues introduced or worsened by the change. Whole-repository audit samples files by hotspot score and reports pre-existing defects too. Audit is opt-in and never gates CI.
+
+## Requirements
+
+- Python 3.10+
+- git 2.30+
+- `PyYAML` (the only required third-party package; `jsonschema` is optional because the bundle ships a small validator)
+- `gh` 2.40+ for GitHub PR targets
+- `glab` for GitLab MR targets
+- Optional tools (`cargo`, `ruff`, `mypy`, `tsc`, `eslint`, `semgrep`, `gitleaks`) improve coverage when installed; a missing tool lowers coverage, never blocks a review.
+
 ## Install
 
-### Project-scoped (recommended, one command)
+### Project-scoped (recommended)
 
 ```bash
 git clone https://github.com/shafiqruet/code-review-skill.git /tmp/code-review-skill
@@ -21,44 +64,31 @@ printf '.code-review/\n' >> .gitignore
 python3 .claude/skills/code-review/scripts/pipeline.py --check
 ```
 
-That is all: `install.sh` creates `.claude/skills/code-review/` in the current project automatically. Then open Claude Code in the project and say **"review this PR"** or **"review my staged changes"**.
-
 `install.sh` excludes `.git/`, `.claude/`, `.scratch/`, `.code-review/`, and Python caches, so a clone's VCS metadata or local Claude links never leak into the installed skill. It uses real copies (not symlinks), so it also works on Windows.
 
-### Want a folder to move manually?
+### Install into a specific project
+
+```bash
+./install.sh /path/to/project        # -> <project>/.claude/skills/code-review
+```
+
+### Personal skill (all projects)
+
+```bash
+./install.sh --personal              # Claude Code: ~/.claude/skills/code-review
+./install.sh --pi                    # Pi: ~/.agents/skills/code-review
+```
+
+Installed skills run the pipeline by absolute path from the reviewed repository root. In `SKILL.md`, `SKILL_DIR` is the directory containing the skill; do not assume `scripts/pipeline.py` exists in the reviewed project.
+
+### Move a folder manually
 
 ```bash
 /tmp/code-review-skill/install.sh --package
 # creates ./code-review/ — move it to <project>/.claude/skills/code-review
 ```
 
-Other forms:
-
-```bash
-./install.sh /path/to/project        # install into a specific project
-./install.sh --personal              # install into ~/.claude/skills/code-review
-./install.sh --pi                    # install into ~/.agents/skills/code-review (Pi global)
-```
-
-The skill is versioned with the repository and reviewed like code. Python 3.10+, git 2.30+, and `gh` 2.40+ (for GitHub PR targets) are required. `glab` is required only for GitLab MR targets. `PyYAML` is the only required third-party package; `jsonschema` is optional because the bundle ships a small validator.
-
-### Personal skill
-
-```bash
-./install.sh --personal   # Claude Code: ~/.claude/skills/code-review
-./install.sh --pi         # Pi: ~/.agents/skills/code-review
-```
-
-Installed skills run the pipeline by absolute path from the reviewed repository root. In `SKILL.md`, `SKILL_DIR` is the directory containing the skill; do not assume `scripts/pipeline.py` exists in the reviewed project.
-
-### What is in this repository
-
-- `.git/` is created locally by git on clone and is never tracked content.
-- `.claude/` only holds relative symlinks for Claude Code to discover this repo's own skill while working here; it is excluded from installs.
-- `.code-review/` and `.scratch/` are ephemeral and git-ignored.
-- No secrets or credentials are tracked; `.env*` files are git-ignored.
-
-### CLI
+### CLI wrapper
 
 ```bash
 pipx install -e ./cli
@@ -67,26 +97,63 @@ code-review review --base origin/main --format markdown
 
 The wrapper locates the checkout through `CODE_REVIEW_HOME` or the source tree. For a non-editable install, set `CODE_REVIEW_HOME=/path/to/code-review-skill`.
 
-## 60-second quickstart
+### What is in this repository
+
+- `.git/` is created locally by git on clone and is never tracked content.
+- `.claude/` only holds relative symlinks for Claude Code to discover this repo's own skill while working here; it is excluded from installs.
+- `.code-review/` and `.scratch/` are ephemeral and git-ignored.
+- No secrets or credentials are tracked; `.env*` files are git-ignored.
+
+## How it works
+
+### Diff review workflow
+
+When you ask the agent to review a PR, branch, commit range, or staged diff:
+
+1. **Gather** — the skill runs `review` and writes `prompts/`, `triage.json`, `hunks.json`, `meta.json`, `conventions.json`, `history.json`, `toolchain.json`, `detected.json`, and `manifest.json` under `.code-review/runs/<run_id>/`.
+2. **Run prompts** — the host model executes each prompt in `prompts/` and saves the JSON response under `candidates/`.
+3. **Finish** — `finish --run <run_id>` validates citations, scores candidates, merges detector findings, applies allowlist/inline suppression, and renders the report.
+4. **Post** — dry-run by default; `--live` posts to the PR/MR.
+
+You can also run the pipeline yourself:
 
 ```bash
 python3 scripts/pipeline.py --check
 python3 scripts/pipeline.py review --base origin/main --head HEAD
-```
-
-`review` gathers the diff, PR metadata, commits, linked issues, conventions, history, and toolchain, runs the deterministic detectors, and writes reviewer prompts and a run manifest under `.code-review/runs/<run_id>/`. Run the prompts with the host model, write each response to `candidates/<reviewer>-<chunk_id>.json`, and finish:
-
-```bash
 python3 scripts/pipeline.py finish --run <run_id>
 ```
 
-`finish` also reads `candidates/` inside the run directory by default, so `--candidates` is optional. It validates citations, scores, dedupes, applies gates and caps, and renders `report.json`, `report.md`, and (when configured) `report.sarif`.
-
-With existing candidate JSON:
+`finish` reads `candidates/` inside the run directory by default, so `--candidates` is optional. With existing candidate JSON:
 
 ```bash
 python3 scripts/pipeline.py review --staged --candidates candidates/
 ```
+
+### Audit workflow (whole repository)
+
+Ask the agent **"audit this codebase"** (or **"full-repo audit"**), or run the pipeline directly:
+
+```bash
+python3 scripts/pipeline.py audit --root . --budget-files 120 --time 90m --format markdown
+```
+
+Audit samples the repository by hotspot score, runs the same evidence/verification bar, and renders `AUDIT_REPORT.md` and `audit-report.json` under `.code-review/runs/<run_id>/`. It never gates CI (exit 0 on completion, 2 on failure).
+
+Audit does not call a model itself. The agent reviews the hotspot files, writes verified candidates to a directory, and passes it with `--candidates`:
+
+```bash
+python3 scripts/pipeline.py audit --root . --candidates candidates/ --min-severity minor --format markdown
+```
+
+Without `--candidates`, the audit reports zero findings. Useful flags:
+
+- `--budget-files N` — maximum files to review (default 120).
+- `--time 90m` — wall-clock budget (`30s`, `90m`, `2h`).
+- `--min-severity minor` — filter candidate findings by severity.
+- `--candidates <dir>` — score candidate findings for the audit.
+- `--write-baseline` — write `.code-review/audit-baseline.json` after a human-approved audit; subsequent audits report new/existing/fixed findings. CI reads the baseline, never writes it.
+
+See `docs/audit.md`.
 
 ## Usage
 
@@ -105,14 +172,7 @@ python3 scripts/pipeline.py review --staged --candidates candidates/
 
 A `branch` target requires a clean working tree; pass `--allow-dirty` to review the dirty tree and record `dirty_tree: true`. A `staged` target inverts that requirement: the index is the only delta.
 
-### Review workflow
-
-1. **Gather** — `review` writes `prompts/`, `triage.json`, `hunks.json`, `meta.json`, `conventions.json`, `history.json`, `toolchain.json`, `detected.json`, and `manifest.json`.
-2. **Run prompts** — execute each prompt in `prompts/` with the host model and save the JSON response under `candidates/`.
-3. **Finish** — `finish --run <run_id>` scores candidates, merges detector findings, applies allowlist/inline suppression, and renders the report.
-4. **Post** — dry-run by default; `--live` posts to the PR/MR.
-
-Useful flags:
+### Useful review flags
 
 - `--auto-verify` — run the structural verifier for candidates whose verifier is still `pending`: confirms a candidate only when its quote matches the cited side and the line is in the changed ranges; otherwise refutes it. It does not execute code or reproduce triggers.
 - `--explain` — write `dropped.jsonl` with every dropped/suppressed candidate and print counts to stderr.
@@ -130,22 +190,6 @@ python3 scripts/pipeline.py post --run <run_id> --live --approve-blockers
 ```
 
 Posting is dry-run by default. Blockers are withheld until a human approves them with `--approve-blockers` or `CR_APPROVE_BLOCKERS=1`. The skill submits `COMMENT` only; it never approves or requests changes. A fingerprint ledger prevents duplicate comments on re-runs.
-
-### Audit mode
-
-```bash
-python3 scripts/pipeline.py audit --root . --budget-files 120 --time 90m --format markdown
-```
-
-Audit samples the repository by hotspot score, runs the same evidence/verification bar, and renders `AUDIT_REPORT.md` and `audit-report.json`. It never gates CI (exit 0 on completion, 2 on failure). Useful flags:
-
-- `--budget-files N` — maximum files to review (default 120).
-- `--time 90m` — wall-clock budget (`30s`, `90m`, `2h`).
-- `--min-severity minor` — filter candidate findings by severity.
-- `--candidates <dir>` — score candidate findings for the audit.
-- `--write-baseline` — write `.code-review/audit-baseline.json` after a human-approved audit; subsequent audits report new/existing/fixed findings. CI reads the baseline, never writes it.
-
-See `docs/audit.md`.
 
 ### Dismissals
 
@@ -235,6 +279,14 @@ Report only definite defects, broken contracts, unhandled new failure paths, wri
 - Local artifacts live under `.code-review/`; there is no telemetry and no global cache.
 
 Disclosure and threat model: `SECURITY.md` and `docs/security-model.md`.
+
+## Troubleshooting
+
+- **The agent does not recognize the skill.** Confirm the skill directory exists at `.claude/skills/code-review/` (or `~/.claude/skills/code-review` for personal installs) and restart the agent.
+- **`--check` fails.** Run it from the reviewed project root and confirm `PyYAML` is installed: `python3 -m pip install PyYAML`.
+- **PR review fails.** Confirm `gh auth status` (GitHub) or `glab auth status` (GitLab) succeeds.
+- **Audit reports zero findings.** Pass `--candidates <dir>` with verified candidate JSON; audit does not call a model itself.
+- **A finding is wrong.** Dismiss it with a reason (`dismiss <finding_id> --reason "..."`) or add an inline suppression/allowlist entry.
 
 ## Repository layout
 

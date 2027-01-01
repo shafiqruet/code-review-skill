@@ -106,6 +106,6 @@ else
   if [ "$MODE" = "pi" ]; then
     echo "Then in Pi ask: \"review this PR\" or \"audit this codebase\""
   else
-    echo "Then in Claude Code ask: \"review this PR\" or \"review my staged changes\""
+    echo "Then in Claude Code ask: \"review this PR\", \"review my staged changes\", or \"audit this codebase\""
   fi
 fi
