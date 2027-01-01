@@ -197,9 +197,9 @@ def update_state(
         entry["last_seen"] = at
         entry["last_run_id"] = run_id
     current = {finding["fingerprint"] for finding in findings}
-    for fingerprint, entry in state.setdefault("findings", {}).items():
+    for fp_key, entry in state.setdefault("findings", {}).items():
         if (
-            fingerprint not in current
+            fp_key not in current
             and entry.get("outcome") == "confirmed"
             and entry.get("last_run_id") != run_id
             and not partial

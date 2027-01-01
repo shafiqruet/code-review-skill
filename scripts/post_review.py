@@ -17,7 +17,13 @@ def _suggestion_block(finding: dict[str, Any]) -> str:
     strength = finding.get("verifier", {}).get("strength", 0.0)
     if not patch or strength != 1.0:
         return ""
-    body = "\n".join(line[1:] for line in patch.split("\n") if line.startswith(("+", " ")))
+    body_lines = []
+    for line in patch.split("\n"):
+        if line.startswith(("+++", "---", "@@")):
+            continue
+        if line.startswith(("+", " ")):
+            body_lines.append(line[1:])
+    body = "\n".join(body_lines)
     return "\n\n```suggestion\n" + body + "\n```"
 
 

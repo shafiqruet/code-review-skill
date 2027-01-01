@@ -272,7 +272,6 @@ def triage(
     else:
         size_category = "oversized"
     estimated = max(1, round(total_lines / 40))
-    review_order = [chunk["chunk_id"] + ":" + ",".join(chunk["files"]) for chunk in chunks]
     brief = {
         "size_category": size_category,
         "changed_lines": total_lines,

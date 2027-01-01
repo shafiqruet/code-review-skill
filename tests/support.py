@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import subprocess
 import sys
 from pathlib import Path
@@ -52,7 +51,7 @@ def make_report(secret: str | None = None) -> tuple[dict[str, Any], dict[str, An
     """
     from config import default_config
     from render_report import build_report
-    from score import apply_cap, candidate_to_finding, verdict_for
+    from score import apply_cap, candidate_to_finding
 
     manifest = {
         "run_id": "2026-01-01T00-00-00Z-abcdef0",

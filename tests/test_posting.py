@@ -172,6 +172,39 @@ class GitLabLedgerTests(unittest.TestCase):
             self.assertEqual("old-summary", ledger[summary_key]["comment_id"])
 
 
+class SuggestionBlockTests(unittest.TestCase):
+    def test_suggestion_block_excludes_unified_diff_headers(self):
+        finding = {
+            "severity": "minor",
+            "title": "Fix it",
+            "check_id": "CR-COR-001",
+            "confidence": 0.9,
+            "code_quote": "old",
+            "trigger_scenario": "trigger",
+            "impact": "impact",
+            "fingerprint": "sha256:" + "a" * 64,
+            "suggested_fix": {
+                "summary": "replace old with new",
+                "patch": (
+                    "--- a/src/lib.rs\n"
+                    "+++ b/src/lib.rs\n"
+                    "@@ -1,4 +1,4 @@\n"
+                    " context\n"
+                    "-old\n"
+                    "+new\n"
+                    " context\n"
+                    " context\n"
+                ),
+            },
+            "verifier": {"outcome": "confirmed", "strength": 1.0, "notes": "reproduced"},
+        }
+        block = posting._suggestion_block(finding)
+        self.assertIn("new", block)
+        self.assertNotIn("++ b/", block)
+        self.assertNotIn("--- a/", block)
+        self.assertNotIn("@@ ", block)
+
+
 class PostCommandValidationTests(unittest.TestCase):
     def test_post_with_missing_report_returns_two(self):
         from pipeline import main

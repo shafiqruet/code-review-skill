@@ -9,7 +9,6 @@ from collect import gather
 from config import default_config
 from pipeline import _finish, main
 from post_review import build_payload, post_review
-from triage import triage
 
 
 class FinishTests(unittest.TestCase):

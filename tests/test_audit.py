@@ -85,9 +85,12 @@ class AuditTests(unittest.TestCase):
         from unittest import mock
 
         inv = inventory(self.repo)
-        with mock.patch("audit.run", side_effect=AssertionError("rg subprocess used")):
+        with mock.patch(
+            "audit.git", return_value=mock.Mock(returncode=0, stdout="")
+        ) as fake_git:
             ranked = hotspot_scores(self.repo, inv)
         self.assertEqual(2, len(ranked))
+        self.assertLessEqual(fake_git.call_count, 2)
 
     def test_invalid_time_budget_is_rejected_by_cli(self):
         from pipeline import main

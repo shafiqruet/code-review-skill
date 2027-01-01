@@ -62,6 +62,17 @@ class DeclaredCommandTests(unittest.TestCase):
             self.assertEqual("ruff check .", declared.get("lint"))
             self.assertNotIn("test", declared)
 
+    def test_unfenced_commands_under_heading_are_ignored(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            (repo / "pyproject.toml").write_text("[project]\nname = 'x'\n", encoding="utf-8")
+            (repo / "a.py").write_text("x = 1\n", encoding="utf-8")
+            (repo / "AGENTS.md").write_text(
+                "## Commands\n\nruff check .\n", encoding="utf-8"
+            )
+            toolchain = detect_toolchain(repo, ["a.py"], default_config())
+            self.assertEqual({}, toolchain["declared_commands"])
+
     def test_gofmt_probe_treats_present_binary_as_available(self):
         from detect_toolchain import _probe
 

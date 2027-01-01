@@ -1,9 +1,8 @@
-import json
 import tempfile
 import unittest
 from pathlib import Path
 
-from support import make_branch_repo, ROOT
+from support import make_branch_repo
 
 from collect import discover_conventions, gather
 from config import default_config
@@ -75,7 +74,7 @@ class PipelineTests(unittest.TestCase):
     def test_history_uses_file_commit_not_fix_commit(self):
         with tempfile.TemporaryDirectory() as directory:
             repo = Path(directory)
-            sha = make_branch_repo(repo, "pub fn value() -> u32 { 1 }\n", "pub fn value() -> u32 { 2 }\n")
+            make_branch_repo(repo, "pub fn value() -> u32 { 1 }\n", "pub fn value() -> u32 { 2 }\n")
             import subprocess
 
             subprocess.run(["git", "config", "user.name", "Alice"], cwd=repo, check=True)
@@ -154,7 +153,7 @@ class PipelineTests(unittest.TestCase):
     def test_path_scoped_rule_is_not_applied_to_unrelated_paths(self):
         with tempfile.TemporaryDirectory() as directory:
             repo = Path(directory)
-            shas = make_branch_repo(repo, "pub fn value() -> u32 { 1 }\n", "pub fn value() -> u32 { 2 }\n")
+            make_branch_repo(repo, "pub fn value() -> u32 { 1 }\n", "pub fn value() -> u32 { 2 }\n")
             rules_dir = repo / ".claude" / "rules"
             rules_dir.mkdir(parents=True)
             (rules_dir / "tests.md").write_text(

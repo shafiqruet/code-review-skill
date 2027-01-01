@@ -260,7 +260,11 @@ PY_CLASS_RE = re.compile(r"^(\s*)class\s+([A-Za-z_]\w*)")
 PY_DEF_RE = re.compile(r"^(\s*)(?:async\s+)?def\s+([A-Za-z_]\w*)")
 TS_CLASS_RE = re.compile(r"^\s*(?:export\s+)?(?:default\s+)?class\s+([A-Za-z_]\w*)")
 TS_FUNC_RE = re.compile(r"^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+([A-Za-z_]\w*)")
-TS_METHOD_RE = re.compile(r"^\s*(?:public|private|protected|static|async|\s)*([A-Za-z_]\w*)\s*\([^;]*\)\s*\{?\s*$")
+TS_METHOD_RE = re.compile(
+    r"^\s*(?:(?:public|private|protected|static|async|readonly|override|abstract|get|set)\s+)*"
+    r"([A-Za-z_$][\w$]*)\s*\([^;{}]*\)\s*(?::[^{]+)?\{\s*$"
+)
+TS_CONTROL_NAMES = {"if", "for", "while", "switch", "catch", "function", "return", "with"}
 GO_FUNC_RE = re.compile(r"^\s*func\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)")
 
 
@@ -278,7 +282,6 @@ def symbol_anchor(content: str, line_number: int) -> tuple[str, str]:
     lines = content.split("\n")
     if line_number < 1 or line_number > len(lines):
         return "file-root", "1"
-    target_indent = _indent(lines[line_number - 1])
     class_name: str | None = None
     class_indent = -1
     impl_name: str | None = None
@@ -330,6 +333,12 @@ def symbol_anchor(content: str, line_number: int) -> tuple[str, str]:
             symbol_indent = indent
             symbol_start = index + 1
             continue
+        match = TS_METHOD_RE.match(line)
+        if match and match.group(1) not in TS_CONTROL_NAMES:
+            symbol = match.group(1)
+            symbol_indent = indent
+            symbol_start = index + 1
+            continue
         match = GO_FUNC_RE.match(line)
         if match:
             symbol = match.group(1)
@@ -359,15 +368,25 @@ def _read_blob(repo: str | Path, sha: str, path: str) -> str | None:
     return proc.stdout
 
 
+def _read_index(repo: str | Path, path: str) -> str | None:
+    proc = git(["show", f":{path}"], repo, timeout=60)
+    if proc.returncode != 0:
+        return None
+    return proc.stdout
+
+
 def annotate_symbols(
     repo: str | Path,
     files: list[dict[str, Any]],
     base_sha: str,
     head_sha: str,
+    staged: bool = False,
 ) -> list[dict[str, Any]]:
     for record in files:
-        head_content = _read_blob(repo, head_sha, record.get("new_path") or record.get("path", ""))
-        base_content = _read_blob(repo, base_sha, record.get("old_path") or record.get("path", ""))
+        new_path = record.get("new_path") or record.get("path", "")
+        old_path = record.get("old_path") or record.get("path", "")
+        head_content = _read_index(repo, new_path) if staged else _read_blob(repo, head_sha, new_path)
+        base_content = _read_blob(repo, base_sha, old_path)
         if head_content is None and base_content is None:
             continue
         for hunk in record.get("hunks", []):

@@ -10,20 +10,15 @@ from typing import Any
 
 from common import (
     SEVERITY_ORDER,
-    SKILL_ROOT,
     classify_path,
     git,
     language_for_path,
     now_utc,
-    read_json,
-    run,
     run_id_for,
     write_json,
-    write_text,
 )
 from dedupe import ensure_fingerprint
 from render_report import public_finding
-from validate import validate_named
 
 SKIP_DIRS = {
     ".git",
@@ -128,6 +123,19 @@ def parse_budget_minutes(value: str) -> float:
     return amount / 60.0 if unit == "s" else amount * 60.0 if unit == "h" else float(amount)
 
 
+def _git_name_counts(repo: Path, args: list[str]) -> Counter[str]:
+    """Count how many commits in a git log touched each path, in one subprocess."""
+    proc = git(args, repo, timeout=120)
+    if proc.returncode != 0:
+        return Counter()
+    counts: Counter[str] = Counter()
+    for line in proc.stdout.splitlines():
+        path = line.strip()
+        if path:
+            counts[path] += 1
+    return counts
+
+
 def hotspot_scores(
     repo: str | Path,
     inv: dict[str, Any],
@@ -142,6 +150,16 @@ def hotspot_scores(
             texts[item["path"]] = (repo / item["path"]).read_text(encoding="utf-8", errors="ignore")
         except OSError:
             texts[item["path"]] = ""
+    churn_counts: Counter[str] = Counter()
+    bug_counts: Counter[str] = Counter()
+    if deadline is None or time.monotonic() < deadline:
+        churn_counts = _git_name_counts(
+            repo, ["log", "--since=180.days", "--format=", "--name-only"]
+        )
+    if deadline is None or time.monotonic() < deadline:
+        bug_counts = _git_name_counts(
+            repo, ["log", "--since=365.days", "--grep=^fix", "--format=", "--name-only"]
+        )
     churn: dict[str, float] = {}
     bugs: dict[str, float] = {}
     fan_in: dict[str, float] = {}
@@ -149,14 +167,8 @@ def hotspot_scores(
     complexity: dict[str, float] = {}
     for item in source:
         path = item["path"]
-        if deadline is not None and churn and time.monotonic() >= deadline:
-            break
-        log = git(["log", "--format=%H", "--since=180.days", "--", path], repo, timeout=60)
-        churn[path] = float(len([line for line in log.stdout.split("\n") if line.strip()]))
-        fix = git(
-            ["log", "--format=%H", "--since=365.days", "--grep=^fix", "--", path], repo, timeout=60
-        )
-        bugs[path] = float(len([line for line in fix.stdout.split("\n") if line.strip()]))
+        churn[path] = float(churn_counts.get(path, 0))
+        bugs[path] = float(bug_counts.get(path, 0))
         complexity[path] = float(item.get("complexity", 0))
         stem = Path(path).stem
         if stem and len(stem) > 2:
@@ -271,13 +283,13 @@ def build_audit_report(
     errors: list[dict[str, Any]] | None = None,
     tool_coverage_pct: float = 0.0,
 ) -> dict[str, Any]:
-    findings = [public_finding(ensure_fingerprint(item)) for item in findings]
+    findings = sorted(
+        [public_finding(ensure_fingerprint(item)) for item in findings],
+        key=lambda item: (-SEVERITY_ORDER.get(item.get("severity", "nit"), 0), -item.get("confidence", 0.0)),
+    )
     caps = {"High": 10, "Medium": 15, "Low": 20}
     seen: Counter[str] = Counter()
-    for finding in sorted(
-        findings,
-        key=lambda item: (-SEVERITY_ORDER.get(item.get("severity", "nit"), 0), -item.get("confidence", 0.0)),
-    ):
+    for finding in findings:
         label = _audit_label(finding)
         seen[label] += 1
         finding["displayed"] = seen[label] <= caps[label]

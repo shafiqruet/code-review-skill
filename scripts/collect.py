@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import posixpath
 import re
-import subprocess
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -16,12 +15,8 @@ from common import (
     classify_path,
     detect_injection,
     git,
-    glob_match,
     now_utc,
     path_matches_any,
-    read_json,
-    redact,
-    repo_root,
     run,
     run_id_for,
     write_json,
@@ -849,7 +844,7 @@ def gather(
             "diff_too_large",
             f"diff changes {changed_total} lines, over max_changed_lines {config['scope']['max_changed_lines']}",
         )
-    annotate_symbols(repo, files, base_sha, head_sha)
+    annotate_symbols(repo, files, base_sha, head_sha, staged=staged)
     diff_hash_value = diff_hash(files)
 
     statuses = _name_status(repo, target, base_sha, head_sha, staged)

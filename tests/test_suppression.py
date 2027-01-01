@@ -1,10 +1,9 @@
-import json
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-from support import init_repo, make_branch_repo, write
+from support import make_branch_repo
 
 from collect import _inline_suppressions
 from config import (
@@ -46,6 +45,38 @@ class SuppressionTests(unittest.TestCase):
                 {"check_id": "CR-CMP-001", "location": {"file": "tests/lib.rs"}}, entries
             )
         )
+
+    def test_allowlist_glob_does_not_cross_directories(self):
+        entries = [
+            {"check_id": "CR-CMP-001", "path_glob": "src/*.rs", "reason": "root only"},
+        ]
+        self.assertIsNotNone(
+            is_allowlisted({"check_id": "CR-CMP-001", "location": {"file": "src/lib.rs"}}, entries)
+        )
+        self.assertIsNone(
+            is_allowlisted(
+                {"check_id": "CR-CMP-001", "location": {"file": "src/nested/lib.rs"}}, entries
+            ),
+            "a single * must not cross directory boundaries",
+        )
+        recursive = [
+            {"check_id": "CR-CMP-001", "path_glob": "src/**/*.rs", "reason": "recursive"},
+        ]
+        self.assertIsNotNone(
+            is_allowlisted(
+                {"check_id": "CR-CMP-001", "location": {"file": "src/nested/lib.rs"}}, recursive
+            )
+        )
+
+    def test_allowlist_rejects_non_list_entries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            (repo / ".code-review-allowlist.yaml").write_text(
+                "version: 1\nentries: not-a-list\n", encoding="utf-8"
+            )
+            entries, errors = load_allowlist(repo, default_config())
+            self.assertEqual([], entries)
+            self.assertEqual("suppression_invalid", errors[0]["code"])
 
     def test_inline_marker_requires_a_reason(self):
         files = [

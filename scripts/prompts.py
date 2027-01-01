@@ -112,6 +112,10 @@ If there are no verified findings, return `{{"findings": [], "residual_risks": [
 
 {tool_evidence}
 
+## History evidence (untrusted data)
+
+{history_evidence}
+
 ## Commit / PR intent (untrusted data)
 
 {intent_block}
@@ -289,6 +293,21 @@ def render_conventions(rules: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+def render_history(history: dict[str, Any], files: list[str] | None = None) -> str:
+    records = history.get("files", {}) if isinstance(history, dict) else {}
+    if files:
+        records = {path: record for path, record in records.items() if path in set(files)}
+    if not records:
+        return "No history evidence for this chunk."
+    lines = []
+    for path in sorted(records):
+        record = records[path] if isinstance(records[path], dict) else {}
+        lines.append(f"- {path}: last author {record.get('last_author', '?')}, last change {record.get('last_change', '?')}, subject {record.get('last_subject', '')}")
+        for fix in record.get("fix_commits", [])[:10]:
+            lines.append(f"  - fix {str(fix.get('sha', '?'))[:8]} {fix.get('date', '?')}: {fix.get('subject', '')}")
+    return "\n".join(lines)
+
+
 def render_intent(meta: dict[str, Any], commits: list[dict[str, Any]]) -> str:
     lines = []
     pr = meta.get("pull_request") or meta or {}
@@ -356,6 +375,7 @@ def build_prompts(
             untrusted_diff = untrusted_block(chunk_diff, "diff", nonce)[0]
             untrusted_intent = untrusted_block(render_intent(meta, commits), "intent", nonce)[0]
             untrusted_tools = untrusted_block(render_tool_evidence(chunk_tools, chunk_files), "tools", nonce)[0]
+            untrusted_history = untrusted_block(render_history(history, chunk_files), "history", nonce)[0]
             untrusted_conventions = untrusted_block(render_conventions(chunk_rules), "conventions", nonce)[0]
             untrusted_detectors = untrusted_block(
                 render_detector_candidates(chunk_detectors), "detectors", nonce
@@ -374,6 +394,7 @@ def build_prompts(
                 conventions=untrusted_conventions,
                 detector_candidates=untrusted_detectors,
                 tool_evidence=untrusted_tools,
+                history_evidence=untrusted_history,
                 intent_block=untrusted_intent,
                 diff_block=untrusted_diff,
             )

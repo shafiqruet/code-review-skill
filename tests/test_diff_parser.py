@@ -83,6 +83,44 @@ class DiffParserTests(unittest.TestCase):
         self.assertEqual("impl BrowserState::activate_tab", anchor)
         self.assertEqual("2", start)
 
+    def test_symbol_anchor_tracks_typescript_class_method(self):
+        content = (
+            "export class TabStore {\n"
+            "  async activateTab(id: string): Promise<void> {\n"
+            "    const x = 1;\n"
+            "  }\n"
+            "}\n"
+        )
+        anchor, start = symbol_anchor(content, 3)
+        self.assertEqual("TabStore::activateTab", anchor)
+        self.assertEqual("2", start)
+
+    def test_staged_annotate_symbols_reads_the_index(self):
+        import tempfile
+        from pathlib import Path
+
+        from support import git, init_repo, write
+
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            init_repo(repo)
+            write(repo / "src/lib.rs", "pub fn old() {}\n")
+            git(repo, "add", ".")
+            git(repo, "commit", "-qm", "base")
+            base = git(repo, "rev-parse", "HEAD")
+            write(repo / "src/lib.rs", "pub fn new() {}\n")
+            git(repo, "add", "src/lib.rs")
+            files = [
+                {
+                    "path": "src/lib.rs",
+                    "old_path": "src/lib.rs",
+                    "new_path": "src/lib.rs",
+                    "hunks": [{"new_start": 1, "old_start": 1}],
+                }
+            ]
+            annotate_symbols(repo, files, base, base, staged=True)
+            self.assertEqual("fn new", files[0]["hunks"][0]["symbol"])
+
     def test_rename_below_fifty_percent_is_treated_as_modified(self):
         diff = """diff --git a/old.rs b/new.rs
 similarity index 20%

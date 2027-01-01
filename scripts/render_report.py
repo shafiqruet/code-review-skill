@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
 from common import (
     CHECKS_DIR,
-    SEVERITY_ORDER,
     language_for_path,
     now_utc,
     redact_structure,

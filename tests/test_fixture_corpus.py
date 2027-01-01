@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import unittest
 
-from support import ROOT  # noqa: F401 - puts scripts/ on sys.path before fixture_run
+import support  # noqa: F401 - puts scripts/ on sys.path before fixture_run
 import fixture_run
 
 
@@ -27,6 +27,7 @@ class FixtureCorpusTests(unittest.TestCase):
         cls.result = fixture_run.evaluate_all()
 
     def test_every_catalog_check_is_evaluated(self) -> None:
+        self.assertTrue((support.ROOT / "checks" / "catalog.yaml").is_file())
         self.assertEqual(len(fixture_run.CATALOG["checks"]), self.result["checks"])
         evaluated = {entry["check_id"] for entry in self.result["results"]}
         catalog = {entry["id"] for entry in fixture_run.CATALOG["checks"]}

@@ -289,8 +289,6 @@ def glob_match(pattern: str, path: str) -> bool:
     requires across every Python version, so paths are matched with fnmatch on
     a normalized string plus a manual ``**`` translation.
     """
-    import fnmatch
-
     path = path.replace("\\", "/")
     while path.startswith("./"):
         path = path[2:]

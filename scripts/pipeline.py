@@ -55,14 +55,13 @@ from parse_diff import changed_line_numbers, changed_ranges, line_is_changed, sy
 from prompts import build_prompts  # noqa: E402
 from render_report import (  # noqa: E402
     build_report,
-    load_catalog_entries,
     validate_report,
     write_report_outputs,
 )
 from run_tools import run_tools  # noqa: E402
 from score import score_candidates  # noqa: E402
 from triage import triage  # noqa: E402
-from validate import check_all, validate_finding, validate_named, validate_quote  # noqa: E402
+from validate import check_all, validate_named, validate_quote  # noqa: E402
 
 EXIT_OK = 0
 EXIT_BLOCKING = 1
@@ -189,7 +188,6 @@ def _load_candidates(path: str | Path) -> list[dict[str, Any]]:
         payload = read_json(file)
         if isinstance(payload, dict) and "findings" in payload:
             reviewer = payload.get("reviewer") or file.stem.split("-", 1)[0]
-            chunk = payload.get("chunk_id") or ""
             for item in payload["findings"]:
                 item.setdefault("detected_by", [reviewer] if reviewer else ["correctness"])
                 item.setdefault("created_at", now_utc())

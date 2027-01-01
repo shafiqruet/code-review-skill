@@ -1,7 +1,5 @@
 import unittest
-from pathlib import Path
 
-from support import ROOT
 
 from config import default_config
 from dedupe import apply_state, merge_candidates, merge_verified
@@ -9,7 +7,6 @@ from detect import detector_records
 from score import (
     adjust_severity,
     candidate_to_finding,
-    evidence_score,
     reviewer_confidence,
     validate_suggestion,
 )

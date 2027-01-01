@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import copy
-import fnmatch
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from common import (
     ReviewError,
+    glob_match,
     read_json,
     read_yaml,
     write_json,
@@ -169,6 +169,15 @@ def load_allowlist(repo: str | Path, config: dict[str, Any]) -> tuple[list[dict[
             }
         ]
     entries = raw.get("entries", [])
+    if not isinstance(entries, list):
+        return [], [
+            {
+                "phase": "gather",
+                "code": "suppression_invalid",
+                "message": f"{path.name}: entries must be a list",
+                "retryable": False,
+            }
+        ]
     if len(entries) > config["suppression"]["max_allowlist_entries"]:
         raise ReviewError(
             "suppression_invalid",
@@ -258,7 +267,7 @@ def is_allowlisted(finding: dict[str, Any], entries: list[dict[str, Any]]) -> di
         glob = entry.get("path_glob")
         if check_id and glob:
             path = finding.get("location", {}).get("file", "")
-            if finding.get("check_id") == check_id and fnmatch.fnmatch(path, glob):
+            if finding.get("check_id") == check_id and glob_match(glob, path):
                 return entry
     return None
 

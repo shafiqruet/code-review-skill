@@ -4,6 +4,15 @@ Skill and check-pack versions are tracked separately. Semver applies to each.
 
 ## Unreleased
 
+- **Deep-review hardening.** Allowlist globs now use the same `**`-aware matcher
+  as path filters (a single `*` no longer crosses directories), and non-list
+  allowlist entries are rejected. Staged diffs annotate symbols from the index,
+  TypeScript class methods get stable anchors, posted suggestion blocks exclude
+  unified-diff headers, and `AGENTS.md`/`CLAUDE.md` command discovery only reads
+  fenced command blocks. History evidence is fenced into reviewer prompts.
+  Audit hotspot history now uses two batched git calls instead of two per file,
+  and audit findings are returned in ranked order. Removed unused imports and
+  variables across the scripts and tests.
 - **Audit hotspot and inventory fixes.** Audit inventory now skips ephemeral and
   local-only directories (`.scratch`, `.claude`, `.agents`, `.pytest_cache`,
   `.venv`, `node_modules`, caches, and build output) instead of counting them as

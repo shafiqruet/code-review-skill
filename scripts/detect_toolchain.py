@@ -125,9 +125,13 @@ def _parse_agents_commands(repo: str | Path) -> dict[str, str]:
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
         section = _commands_section(text)
+        in_fence = False
         for line in section.split("\n"):
             stripped = line.strip()
-            if not stripped or stripped.startswith("#"):
+            if stripped.startswith(("```", "~~~")):
+                in_fence = not in_fence
+                continue
+            if not in_fence or not stripped or stripped.startswith("#"):
                 continue
             prefixes = (
                 "cargo ",
